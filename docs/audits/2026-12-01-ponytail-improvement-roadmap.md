@@ -1,6 +1,6 @@
 # BiPSU NSTP improvement roadmap — 2026-12-01
 
-Status: Phase 1–5 local implementation and automated verification completed within the documented scope. Hosted CI and Docker passed at commit 0c2cdbe; the subsequent Prisma dependency remediation clears the production-only audit, but requires a new hosted run. Full development-tool audit findings, credential rotation, staging, and manual release verification remain open. See Phase 5 closeout and docs/release/production-checklist.md. Ponytail project rules are installed in root AGENTS.md (upstream DietrichGebert/ponytail AGENTS.md, blob ee5d6f1d6c1e4ff197a41d3ff43fa6597dbc81d4). Keep existing application architecture and current uncommitted changes.
+Status: Phase 1–5 local implementation and automated verification completed within the documented scope. Hosted CI and Docker passed at commit df0bea3 (Verify NSTP #5, run 46730630597). Subsequent development-tool and WebSocket dependency remediation clears both full and production-only npm audits locally. Hosted verification of the updated dependency tree, credential rotation, staging, and manual release verification remain open. See Phase 5 closeout and docs/release/production-checklist.md. Ponytail project rules are installed in root AGENTS.md (upstream DietrichGebert/ponytail AGENTS.md, blob ee5d6f1d6c1e4ff197a41d3ff43fa6597dbc81d4). Keep existing application architecture and current uncommitted changes.
 
 ## Baseline
 - React 18, TypeScript, Vite, Tailwind, TanStack Query; Express, Prisma, PostgreSQL/Neon.
@@ -64,7 +64,8 @@ Status: Phase 1–5 local implementation and automated verification completed wi
 - [x] Phase 4: improve shared navigation, keyboard access, responsive header, sign-in, loading/error states, and targeted browser checks across all four roles without a broad redesign.
 - [x] Phase 5: remove embedded demo login, harden readiness and Redis error handling, add monitoring logs, verify isolated backup/restore, update dependency lockfile and deployment configuration, and document production release gates.
 - [x] Resolve the four recorded Prisma production-audit findings.
-- [ ] Phase 5 release gate: remediate separate development-tooling findings, verify staging and the updated hosted CI revision, and obtain owner approval before deployment.
+- [x] Remediate the recorded development-tooling findings and newly reported WebSocket dependency findings.
+- [ ] Phase 5 release gate: verify staging and the updated hosted CI revision, and obtain owner approval before deployment.
 
 ### Phase 3 closeout
 
@@ -115,6 +116,13 @@ Status: Phase 1–5 local implementation and automated verification completed wi
 - npm workspace override resolution initially ignored both patched versions. A matching direct root Prisma dev dependency and overrides resolved the two packages; configuration helper dependencies were refreshed during the hoisting change. This avoids a Prisma 7 schema/client migration. Upstream workspace issue: https://github.com/npm/cli/issues/9659.
 - Fresh `npm audit --omit=dev` on the project reports zero findings. Full `npm audit` reports nine separate dev-tool findings (three critical, four high, two moderate); these are not claimed resolved. Added a production dependency audit to the existing CI job.
 - Windows clean-install Prisma postinstall stalled and was stopped; explicit generation with installed Prisma engine binaries succeeded. Final lockfile npm ci dry-run passed. Fresh local checks passed: 134 frontend unit tests, 25 frontend regression tests and 299 backend tests (458 total), TypeScript, backend syntax, frontend build, gated migrations, backup/restore and clean isolated database shutdown. A fresh hosted npm ci and Docker run is required before merging.
+
+### Development and WebSocket dependency remediation (December 2, 2026)
+
+- A fresh full audit reported 13 affected packages, including three critical, eight high and two moderate findings. The four additional findings involved ws and its Socket.IO dependency chain. Vite stays on major version 6 (6.4.6), Vitest is upgraded to 4.1.12, and all installed ws copies resolve to 8.23.1. The old Tinypool dependency is removed. Updated PostCSS, Browserslist, Baseline Browser Mapping, Source Map JS and Tar; Prisma remains aligned at 6.19.3.
+- The root socket.io-client and ws dependencies allow npm to enforce the patched ws override across workspace links. The backend ws dependency is pinned to the same version. No application code or database schema changes were required.
+- Both full and production-only npm audits exit successfully with zero findings. CI now runs the full audit with a moderate-severity failure threshold. npm ci dry-run and installed dependency tree checks passed. A local loopback Socket.IO client/server exchanged an acknowledged message using WebSocket transport.
+- Local application verification passed: 134 frontend unit tests, 25 regression tests, 299 backend tests, frontend build, explicit Prisma generation, TypeScript, backend syntax, isolated migration and backup/restore checks. Install used lifecycle scripts disabled to avoid the prior Windows Prisma postinstall stall; hosted clean installation and Docker verification must be repeated on the updated revision.
 
 ### Release gates (owner-controlled, not claimed complete)
 

@@ -17,11 +17,15 @@ restricted operational storage, not Git or public CI logs.
   npm to resolve the overrides across the workspace boundary; remove this
   workaround when a compatible upstream release and workspace resolution
   are verified. Do not force npm audit fix.
-- A separate full audit reports nine development-tooling findings (three
-  critical, four high, two moderate) involving Vite/Vitest and their
-  dependencies. Review and remediate these before production release,
-  including any tooling retained in container images. A zero production
-  dependency audit does not certify the whole project or container image.
+- The subsequent full audit identified 13 affected packages (three critical,
+  eight high, two moderate), including additional WebSocket findings.
+  After targeted Vite, Vitest and transitive dependency updates, both
+  `npm audit` and `npm audit --omit=dev` report zero findings. The CI audit
+  now covers development dependencies too. Recheck on the release revision;
+  a clean npm audit does not certify application code or container images.
+  Root socket.io-client and ws pins allow npm to enforce the patched ws
+  override across workspaces; remove this workaround when upstream dependency
+  ranges and workspace resolution allow it.
 - Require a verified build, hosted CI result and a tested staging environment.
   A placeholder API URL is suitable for build verification only.
 

@@ -32,7 +32,9 @@
   },
   "dependencies": {
     "@neon/config": "^1.9.3",
-    "@neon/env": "^1.6.4"
+    "@neon/env": "^1.6.4",
+    "socket.io-client": "4.8.3",
+    "ws": "8.23.1"
   },
   "devDependencies": {
     "@types/react": "18.3.31",
@@ -41,6 +43,7 @@
   },
   "overrides": {
     "deepmerge-ts": "8.0.2",
-    "effect": "3.22.1"
+    "effect": "3.22.1",
+    "ws": "8.23.1"
   }
 }
