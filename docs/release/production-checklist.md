@@ -11,12 +11,17 @@ restricted operational storage, not Git or public CI logs.
   where applicable; invalidate affected sessions and review historical exposure.
   Remove old environment values from CI and hosting settings. Never put actual
   credentials in documentation, issue text or browser bundles.
-- Review the current dependency audit: the local Phase 5 audit reduced 11
-  package findings to four high-severity findings in the Prisma tooling chain
-  (prisma, @prisma/config, deepmerge-ts and effect). npm's proposed Prisma
-  major upgrade conflicts with the existing dependency set. Upgrade CLI,
-  client and adapter together on a separate reviewed branch; rerun the
-  migration, restore, role and browser tests. Do not force npm audit fix.
+- Production dependency audit now reports zero findings after overriding
+  deepmerge-ts to 8.0.2 and effect to 3.22.1. Prisma CLI, client and Neon
+  adapter remain at 6.19.3. The matching root Prisma dev dependency allows
+  npm to resolve the overrides across the workspace boundary; remove this
+  workaround when a compatible upstream release and workspace resolution
+  are verified. Do not force npm audit fix.
+- A separate full audit reports nine development-tooling findings (three
+  critical, four high, two moderate) involving Vite/Vitest and their
+  dependencies. Review and remediate these before production release,
+  including any tooling retained in container images. A zero production
+  dependency audit does not certify the whole project or container image.
 - Require a verified build, hosted CI result and a tested staging environment.
   A placeholder API URL is suitable for build verification only.
 

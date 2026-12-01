@@ -1,6 +1,6 @@
 # BiPSU NSTP improvement roadmap — 2026-12-01
 
-Status: Phase 1–5 local implementation and automated verification completed within the documented scope. Production release remains blocked by four high-severity Prisma tooling dependency findings, credential rotation, staging/hosted CI, and full manual release verification. See Phase 5 closeout and docs/release/production-checklist.md. Ponytail project rules are installed in root AGENTS.md (upstream DietrichGebert/ponytail AGENTS.md, blob ee5d6f1d6c1e4ff197a41d3ff43fa6597dbc81d4). Keep existing application architecture and current uncommitted changes.
+Status: Phase 1–5 local implementation and automated verification completed within the documented scope. Hosted CI and Docker passed at commit 0c2cdbe; the subsequent Prisma dependency remediation clears the production-only audit, but requires a new hosted run. Full development-tool audit findings, credential rotation, staging, and manual release verification remain open. See Phase 5 closeout and docs/release/production-checklist.md. Ponytail project rules are installed in root AGENTS.md (upstream DietrichGebert/ponytail AGENTS.md, blob ee5d6f1d6c1e4ff197a41d3ff43fa6597dbc81d4). Keep existing application architecture and current uncommitted changes.
 
 ## Baseline
 - React 18, TypeScript, Vite, Tailwind, TanStack Query; Express, Prisma, PostgreSQL/Neon.
@@ -63,7 +63,8 @@ Status: Phase 1–5 local implementation and automated verification completed wi
 - [x] Correct facilitator roster/attendance and student overview data sources; show explicit loading/error/empty states for these workflows.
 - [x] Phase 4: improve shared navigation, keyboard access, responsive header, sign-in, loading/error states, and targeted browser checks across all four roles without a broad redesign.
 - [x] Phase 5: remove embedded demo login, harden readiness and Redis error handling, add monitoring logs, verify isolated backup/restore, update dependency lockfile and deployment configuration, and document production release gates.
-- [ ] Phase 5 release gate: resolve remaining Prisma tooling findings, verify staging and hosted CI, and obtain owner approval before deployment.
+- [x] Resolve the four recorded Prisma production-audit findings.
+- [ ] Phase 5 release gate: remediate separate development-tooling findings, verify staging and the updated hosted CI revision, and obtain owner approval before deployment.
 
 ### Phase 3 closeout
 
@@ -107,6 +108,13 @@ Status: Phase 1–5 local implementation and automated verification completed wi
 - GitHub Actions run 46721196688 (commit 2e0ee41) confirmed that both Docker image builds, Compose configuration validation, and isolated container smoke tests passed. Application verification passed dependency installation, frontend checks, backend syntax, production build, and PostgreSQL installation, but failed during disposable PostgreSQL startup after successful initdb.
 - The server log was not included in that run, so the exact startup cause remains unconfirmed. The disposable runner now disables Unix-domain sockets explicitly, uses only loopback TCP, prints the last 16,000 characters of the server log on failure, and checks server status before removing a cluster after a failed start.
 - Two startup regression assertions reproduced the missing safeguards and now pass. A new hosted run is required to verify Linux startup and full hosted integration tests; do not merge into main based on the earlier Docker success alone. No live database or service credentials were used.
+
+### Prisma dependency remediation (December 2, 2026)
+
+- Fresh production audit reproduced four high-severity findings: deepmerge-ts before 8 and effect through 3.22.0, plus Prisma and @prisma/config as affected ancestors. The lockfile now resolves deepmerge-ts 8.0.2 and effect 3.22.1 with Prisma CLI/client/adapter all at 6.19.3.
+- npm workspace override resolution initially ignored both patched versions. A matching direct root Prisma dev dependency and overrides resolved the two packages; configuration helper dependencies were refreshed during the hoisting change. This avoids a Prisma 7 schema/client migration. Upstream workspace issue: https://github.com/npm/cli/issues/9659.
+- Fresh `npm audit --omit=dev` on the project reports zero findings. Full `npm audit` reports nine separate dev-tool findings (three critical, four high, two moderate); these are not claimed resolved. Added a production dependency audit to the existing CI job.
+- Windows clean-install Prisma postinstall stalled and was stopped; explicit generation with installed Prisma engine binaries succeeded. Final lockfile npm ci dry-run passed. Fresh local checks passed: 134 frontend unit tests, 25 frontend regression tests and 299 backend tests (458 total), TypeScript, backend syntax, frontend build, gated migrations, backup/restore and clean isolated database shutdown. A fresh hosted npm ci and Docker run is required before merging.
 
 ### Release gates (owner-controlled, not claimed complete)
 
