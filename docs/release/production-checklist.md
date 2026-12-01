@@ -76,7 +76,9 @@ checks the frontend SPA and API proxy, authentication protection, readiness,
 and rate-limit failure/recovery using a test-only REST fixture. Containers
 and their volumes are removed at the end. No production deployment occurs.
 The REST fixture does not establish actual Upstash or Neon connectivity;
-verify both in staging. The first hosted workflow run is still pending.
+verify both in staging. Hosted run 46721196688 passed Docker verification
+but failed disposable PostgreSQL startup in the application job. A fresh
+hosted run of the corrected TCP-only startup runner is required.
 
 ## 4. Backup and migration
 

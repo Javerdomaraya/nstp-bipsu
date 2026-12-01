@@ -102,6 +102,12 @@ Status: Phase 1–5 local implementation and automated verification completed wi
 - The smoke script uses an internal container network, a disposable PostgreSQL database and a test-only Redis REST stand-in. It runs gated migrations, verifies backend readiness, frontend SPA/API proxy and authentication protection, and checks fail-closed behavior during a rate-limit dependency outage and recovery. Containers and temporary volumes are removed afterward.
 - Local Bash syntax and five embedded Node script syntax checks passed. Docker is not installed locally; the hosted job has not run. Compose config validation does not prove a complete Compose deployment, and the REST fixture does not verify actual Neon/Upstash connectivity. No commit, push or deployment was made.
 
+### First hosted CI run and PostgreSQL startup follow-up
+
+- GitHub Actions run 46721196688 (commit 2e0ee41) confirmed that both Docker image builds, Compose configuration validation, and isolated container smoke tests passed. Application verification passed dependency installation, frontend checks, backend syntax, production build, and PostgreSQL installation, but failed during disposable PostgreSQL startup after successful initdb.
+- The server log was not included in that run, so the exact startup cause remains unconfirmed. The disposable runner now disables Unix-domain sockets explicitly, uses only loopback TCP, prints the last 16,000 characters of the server log on failure, and checks server status before removing a cluster after a failed start.
+- Two startup regression assertions reproduced the missing safeguards and now pass. A new hosted run is required to verify Linux startup and full hosted integration tests; do not merge into main based on the earlier Docker success alone. No live database or service credentials were used.
+
 ### Release gates (owner-controlled, not claimed complete)
 
 1. Rotate affected credentials and revoke sessions; use synthetic fixtures for testing and never production secrets in CI.

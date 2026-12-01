@@ -1,7 +1,7 @@
 // Disposable local cluster; never reads the project's database credentials.
 import { spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { mkdtempSync, writeFileSync, rmSync, readdirSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, readFileSync, rmSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -11,6 +11,7 @@ const backend = dirname(dirname(fileURLToPath(import.meta.url)));
 const bin = process.env.POSTGRES_BIN || '';
 const dir = mkdtempSync(join(tmpdir(), 'nstp-isolated-'));
 const data = join(dir, 'data');
+const serverLog = join(dir, 'postgres.log');
 const passwordFile = join(dir, 'password.txt');
 const password = randomBytes(24).toString('hex');
 const port = await new Promise((resolve, reject) => {
@@ -30,16 +31,20 @@ function run(command, args, options = {}) {
   const result = spawnSync(command, args, { cwd: backend, env, stdio: 'inherit', ...options });
   if (result.error || result.status !== 0) throw new Error(`${command} failed (exit ${result.status ?? 'unknown'})`);
 }
-const pg = (name, args) => run(bin ? join(bin, name + (process.platform === 'win32' ? '.exe' : '')) : name, args);
+const pgCommand = name => bin ? join(bin, name + (process.platform === 'win32' ? '.exe' : '')) : name;
+const pg = (name, args) => run(pgCommand(name), args);
 const npm = (args) => process.platform === 'win32'
   ? run('cmd.exe', ['/d', '/c', 'npm', ...args])
   : run('npm', args);
+let startAttempted = false;
 let started = false;
 try {
   writeFileSync(passwordFile, password + '\n', { mode: 0o600 });
   pg('initdb', ['-D', data, '-U', user, '-A', 'scram-sha-256', '--pwfile=' + passwordFile, '--no-locale', '-E', 'UTF8']);
   rmSync(passwordFile);
-  pg('pg_ctl', ['-D', data, '-l', join(dir, 'postgres.log'), '-o', `-p ${port} -h 127.0.0.1`, '-w', 'start']);
+  // All clients use loopback TCP; never depend on a writable system socket directory.
+  startAttempted = true;
+  pg('pg_ctl', ['-D', data, '-l', serverLog, '-o', `-p ${port} -h 127.0.0.1 -c unix_socket_directories=`, '-w', 'start']);
   started = true;
   pg('createdb', ['-h', '127.0.0.1', '-p', String(port), '-U', user, database]);
   npm(['run', 'migrate:deploy']);
@@ -80,7 +85,22 @@ try {
     }
   }
   if (failed.length) throw new Error('Failed PostgreSQL test files: ' + failed.join(', '));
+} catch (error) {
+  if (startAttempted) {
+    try {
+      console.error('Disposable PostgreSQL server log (tail):\n' + readFileSync(serverLog, 'utf8').slice(-16000));
+    } catch {
+      console.error('PostgreSQL server log was not available.');
+    }
+  }
+  throw error;
 } finally {
+  if (startAttempted && !started) {
+    // pg_ctl may time out after starting the server. Never remove a running cluster.
+    const status = spawnSync(pgCommand('pg_ctl'), ['-D', data, 'status'], { cwd: backend, env, stdio: 'ignore' });
+    if (status.status === 0) started = true;
+    else if (status.status !== 3) throw new Error('Cannot confirm disposable PostgreSQL shutdown; retained temporary directory: ' + dir);
+  }
   if (started) {
     pg('pg_ctl', ['-D', data, '-m', 'fast', '-w', 'stop']);
   }
