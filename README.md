@@ -23,7 +23,6 @@ NSTP-Final-main/
 |   |-- src/
 |   |   |-- cache/
 |   |   |-- config/
-|   |   |-- data/
 |   |   |-- db/
 |   |   |-- middleware/
 |   |   |-- modules/
@@ -87,13 +86,14 @@ startup with a clear message if it is missing or invalid. Do not use the Vite pr
 in production. Configure the backend `CORS_ORIGIN` with a comma-separated list of
 exact approved frontend origins, for example `https://app.example.edu` (no wildcard).
 
-For Docker Compose, the public frontend and API share an origin: Nginx proxies
-`/api` and `/socket.io` to the internal backend. Before starting the application,
-run the separate migration command:
+For Docker Compose, the public frontend and API share an HTTPS origin behind
+a trusted TLS proxy: Nginx proxies `/api` and `/socket.io` to the internal backend.
+Set `VITE_API_BASE_URL` to the public HTTPS origin followed by `/api`, provide the
+shared Redis credentials, and configure the actual trusted proxy hop count.
+Before starting the application, run the separate migration command:
 
 ```bash
 docker compose --profile maintenance run --rm migrate
-docker compose --profile maintenance run --rm seed
 docker compose up -d
 ```
 
@@ -104,6 +104,8 @@ Root commands are intentionally separated: `npm run build` only builds artifacts
 See `backend/MIGRATION_OPERATIONS.md` before restoring PostgreSQL foreign keys or
 handling a failed migration. It requires a verified backup and an orphan-data
 report before applying the foreign-key migration.
+
+See `docs/release/production-checklist.md` for the release and recovery checklist.
 
 ## Backend Setup
 
@@ -160,7 +162,6 @@ npm run prisma:studio
 ## Local URLs
 
 - Backend health: `http://localhost:PORT/health`
-- Backend DB test: `http://localhost:PORT/api/db-test`
 - Frontend dev server: usually `http://localhost:5173`
 
 Your backend port comes from `backend/.env`.

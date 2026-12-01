@@ -114,7 +114,7 @@ function ProfileCard({ title, description, children }: { title: string; descript
   );
 }
 
-export function StudentProfileHeader({ student, onClose, closeButtonRef }: { student: NstpStudent; onClose: () => void; closeButtonRef: React.RefObject<HTMLButtonElement | null> }) {
+export function StudentProfileHeader({ student, onClose, closeButtonRef }: { student: NstpStudent; onClose: () => void; closeButtonRef: React.RefObject<HTMLButtonElement> }) {
   return (
     <header className="shrink-0 border-b border-slate-200 bg-white px-4 py-4 dark:border-slate-800 dark:bg-slate-950 sm:px-6">
       <div className="flex items-start justify-between gap-4">

@@ -34,7 +34,7 @@ export default function PageHeader({
     <header className={`sticky top-0 z-20 w-full min-w-0 border-b border-slate-200/80 bg-white/95 px-4 sm:px-6 py-2.5 sm:py-3.5 backdrop-blur-md dark:border-slate-800 dark:bg-slate-900/95 ${className}`}>
       <div className="flex w-full min-w-0 flex-wrap items-center justify-between gap-4">
         {/* Top bar on mobile / Left area on desktop */}
-        <div className="flex min-w-0 flex-1 items-center justify-between gap-2 sm:gap-3">
+        <div className="flex w-full min-w-0 items-center gap-2 sm:gap-3 lg:w-auto lg:flex-1">
           <div className="flex min-w-0 items-center gap-2 sm:gap-3">
             {onMenuClick && (
               <button
@@ -42,6 +42,8 @@ export default function PageHeader({
                 onClick={onMenuClick}
                 className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-700 shadow-sm transition hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-blue-500/40 lg:hidden dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200 dark:hover:bg-slate-800 sm:h-10 sm:w-10"
                 aria-label="Open navigation menu"
+                aria-controls="portal-navigation"
+                aria-haspopup="dialog"
               >
                 <Menu className="h-5 w-5" />
               </button>
@@ -63,21 +65,16 @@ export default function PageHeader({
             </div>
           </div>
 
-          {/* On mobile, render actionsSlot right aligned in top row */}
-          {actionsSlot && (
-            <div className="flex shrink-0 items-center gap-1.5 sm:gap-2 lg:hidden">
-              {actionsSlot}
-            </div>
-          )}
         </div>
 
         {/* Desktop actions + Search row */}
-        <div className="flex min-w-0 flex-wrap items-center gap-2 sm:gap-3 lg:justify-end">
+        <div className="flex w-full min-w-0 flex-wrap items-center gap-2 sm:gap-3 lg:w-auto lg:justify-end">
           {hasSearch && (
             <div className="relative min-w-0 w-full sm:w-64 lg:w-80">
               <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
               <input
                 type="text"
+                aria-label={searchPlaceholder}
                 placeholder={searchPlaceholder}
                 value={searchValue}
                 onChange={(e) => onSearchChange(e.target.value)}
@@ -89,7 +86,7 @@ export default function PageHeader({
 
           {/* Desktop actions slot */}
           {actionsSlot && (
-            <div className="hidden lg:flex shrink-0 items-center gap-2">
+            <div className="flex min-w-0 flex-wrap items-center gap-1.5 sm:gap-2">
               {actionsSlot}
             </div>
           )}

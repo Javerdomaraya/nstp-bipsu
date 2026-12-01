@@ -22,14 +22,14 @@ export default function ModulesPage({ user, role = 'student', onBack }: { user: 
   const [moduleSaving, setModuleSaving] = useState(false);
   const effectiveRole = (role === 'student' && user.role === 'facilitator' ? 'facilitator' : role) as NstpRole;
 
-  // A coordinator's module and assessment lists are component-scoped by the API,
+  // A coordinator's or facilitator's module list is component-scoped by the API,
   // so they are not a picture of the whole library. They stay in this component's
   // state and never touch the shared `nstp-module-library` /
   // `nstp-assessment-library` snapshot, which the admin screens, the shell
   // counters and RoleDashboardHome read as if it were global. Admin, facilitator
   // and student sessions keep using the snapshot: for them it is populated from
   // the endpoints their own role is entitled to.
-  const isComponentScoped = effectiveRole === 'coordinator';
+  const isComponentScoped = effectiveRole === 'coordinator' || effectiveRole === 'facilitator';
 
   // Display metadata only, and requested only for the role that has a scope:
   // passing `null` for everyone else keeps `useCoordinatorScope` from probing
@@ -40,7 +40,11 @@ export default function ModulesPage({ user, role = 'student', onBack }: { user: 
   // request, and a component outside the coordinator's program is refused there
   // regardless of what this select contains.
   const coordinatorScope = useCoordinatorScope(isComponentScoped ? user : null);
-  const allowedComponents = coordinatorScope.allowedComponents;
+  // A facilitator teaches exactly one component and it arrives on the session;
+  // the server still re-derives the real allow-list on every write.
+  const allowedComponents = effectiveRole === 'facilitator'
+    ? (user.component ? [user.component] : [])
+    : coordinatorScope.allowedComponents;
 
   /** Applies a module list to local state, keeping the selection and editor valid. */
   const applyModuleList = useCallback((nextModules: NstpModule[]) => {
@@ -92,8 +96,10 @@ export default function ModulesPage({ user, role = 'student', onBack }: { user: 
   }, [user.id, effectiveRole]);
 
   const selectedModule = useMemo(() => modules.find((module) => module.id === selectedModuleId) || null, [modules, selectedModuleId]);
-  const isAdmin = role === 'admin' || role === 'coordinator';
-  const editorRole = role === 'coordinator' ? 'coordinator' : 'admin';
+  const isAdmin = effectiveRole === 'admin' || effectiveRole === 'coordinator' || effectiveRole === 'facilitator';
+  const editorRole: 'admin' | 'coordinator' | 'facilitator' = effectiveRole === 'coordinator'
+    ? 'coordinator'
+    : effectiveRole === 'facilitator' ? 'facilitator' : 'admin';
 
   useEffect(() => {
     if (selectedModule) {
@@ -207,10 +213,12 @@ export default function ModulesPage({ user, role = 'student', onBack }: { user: 
     // sent for every value the picker can produce.
     if (isComponentScoped && (!editorDraft.component || editorDraft.component === 'Common')) {
       setModuleError(allowedComponents.length > 0
-        ? 'Choose the NSTP component this module belongs to. Coordinators cannot create shared "Common" modules.'
-        : coordinatorScope.state.status === 'unavailable'
-          ? coordinatorScope.state.message
-          : 'Confirming your component program — try again in a moment.');
+        ? 'Choose the NSTP component this module belongs to. Component-scoped accounts cannot create shared "Common" modules.'
+        : effectiveRole === 'facilitator'
+          ? 'Your facilitator account is not attached to an NSTP component yet. Ask your coordinator to confirm your assignment.'
+          : coordinatorScope.state.status === 'unavailable'
+            ? coordinatorScope.state.message
+            : 'Confirming your component program — try again in a moment.');
       return;
     }
     setModuleSaving(true);

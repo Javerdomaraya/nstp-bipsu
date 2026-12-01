@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { BookOpen, Users, BarChart3, LogOut, CalendarDays, LayoutGrid, ClipboardList, MoonStar, SunMedium, Mic2, Bell, Maximize2, Search, ChevronDown, TrendingUp, Award, Menu, X, UserRound, Settings, ShieldCheck, SlidersHorizontal, History, CircleHelp, LockKeyhole, CheckCircle2, Download, Send, Save, Mail, RotateCcw } from 'lucide-react';
+import { BookOpen, Users, BarChart3, LogOut, CalendarDays, LayoutGrid, ClipboardList, MoonStar, SunMedium, Mic2, Bell, Maximize2, ChevronDown, TrendingUp, Award, X, UserRound, Settings, ShieldCheck, SlidersHorizontal, History, CircleHelp, LockKeyhole, CheckCircle2, Download, Save, Mail, RotateCcw } from 'lucide-react';
 const LoginPage = React.lazy(() => import('./features/auth/pages/LoginPage'));
 const GeneralEducation = React.lazy(() => import('./features/enrollment/GeneralEducation'));
 const EnrollmentPage = React.lazy(() => import('./pages/EnrollmentPage'));
@@ -18,14 +18,15 @@ const ReportsCenter = React.lazy(() => import('./pages/ReportsPage'));
 const GradesPage = React.lazy(() => import('./pages/GradesPage'));
 const RoleDashboardHome = React.lazy(() => import('./features/dashboard/pages/RoleDashboardHome'));
 const StudentAttendanceView = React.lazy(() => import('./features/dashboard/components/StudentAttendanceView'));
-import CollapsibleRoleSidebar from './components/layout/CollapsibleRoleSidebar';
+
 import AppShell from './components/layout/AppShell';
 import PageHeader from './components/layout/PageHeader';
-import { safeJsonParse, setSessionUser, toNstpComponent, clearSessionSnapshots } from './data/nstpData';
+import { safeJsonParse, setSessionUser } from './data/nstpData';
+import { clearSessionData, fetchVerifiedSession } from './services/sessionIsolation';
 import { useAnnouncements, useModules, useAssessments } from './hooks/index';
-import type { NstpAccount } from './data/nstpData';
+
 import { connectSocket, disconnectSocket } from './services/socketClient';
-import { fetchCurrentUser, logoutCurrentUser } from './services/api';
+import { logoutCurrentUser } from './services/api';
 import { normalizeAuthenticatedUser, type AuthenticatedUser, type StudentUser } from './services/authUser';
 import { toast, Toaster } from 'sonner';
 import AppShellSkeleton from './components/common/skeletons/AppShellSkeleton';
@@ -53,25 +54,6 @@ type AccountActivity = {
   createdAt: string;
 };
 
-const SENSITIVE_STORAGE_KEYS = new Set([
-  'nstpUser', 'nstp-accounts', 'nstp-pending-student-registrations', 'nstp-grade-records',
-  'nstp-attendance-records', 'nstp-attendance-sessions', 'nstp-student-roster',
-  'nstp-assessment-library', 'nstp-module-library', 'nstp-training-groups',
-  'qualifyingExamResults', 'nstp-component-application-state', 'nstp-admin-audit-log', 'nstp-pending-sync',
-]);
-
-function cleanupSensitiveStorage() {
-  // Two stores, both cleared: the browser keys listed above, and the in-memory
-  // snapshot map inside nstpData. Clearing only `localStorage` used to leave the
-  // previous account's cached roster/module/assessment snapshots alive for the
-  // next sign-in on the same tab, because the app does not reload between them.
-  clearSessionSnapshots();
-  for (const key of Object.keys(localStorage)) {
-    if (SENSITIVE_STORAGE_KEYS.has(key) || /^(progress-|assessments-|assessments-history-|examResult-|general-education-)/.test(key)) {
-      localStorage.removeItem(key);
-    }
-  }
-}
 
 
 const DEFAULT_ACCOUNT_PREFERENCES: AccountPreferences = {
@@ -125,18 +107,7 @@ export default function App() {
   // which workspace it is rendering before it can read role-specific fields.
   // `normalizeAuthenticatedUser` is the only writer, and it returns null rather
   // than an unclassifiable user, which is why `null` is the sole other state.
-  const [user, setUser] = useState<AuthenticatedUser | null>(() => {
-    if (typeof window === 'undefined') return null;
-    const devSession = window.sessionStorage.getItem('nstp-dev-session');
-    if (devSession) {
-      try {
-        return normalizeAuthenticatedUser(JSON.parse(devSession));
-      } catch {
-        return null;
-      }
-    }
-    return null;
-  });
+  const [user, setUser] = useState<AuthenticatedUser | null>(null);
   const [activeSection, setActiveSection] = useState<ShellSection>('overview');
   const [themeMode, setThemeMode] = useState<'light' | 'dark'>(() => {
     const savedTheme = localStorage.getItem('nstp-theme') as 'light' | 'dark' | null;
@@ -151,68 +122,56 @@ export default function App() {
   const [accountPreferences, setAccountPreferences] = useState<AccountPreferences>(DEFAULT_ACCOUNT_PREFERENCES);
   const [accountActivity, setAccountActivity] = useState<AccountActivity[]>([]);
   const [profileDraft, setProfileDraft] = useState({ name: '', email: '' });
-  const [supportMessage, setSupportMessage] = useState('');
-  const [supportStatus, setSupportStatus] = useState<string | null>(null);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [headerHint, setHeaderHint] = useState<string | null>(null);
-  const isStaff = user?.role === 'admin' || user?.role === 'coordinator' || user?.role === 'facilitator';
-  const { data: serverNotices = [] } = useAnnouncements();
-  const { data: serverModules = [] } = useModules({ enabled: isStaff });
-  const { data: serverAssessments = [] } = useAssessments({ enabled: isStaff });
+  const { data: serverNotices = [] } = useAnnouncements({ enabled: Boolean(user) });
+  const { data: serverModules = [] } = useModules({ enabled: user?.role === 'admin' });
+  const { data: serverAssessments = [] } = useAssessments({ enabled: user?.role === 'admin' });
   const [readNoticeIds, setReadNoticeIds] = useState<string[]>([]);
   const [dataReady, setDataReady] = useState(false);
   const queryClient = useQueryClient();
+  const sessionEpoch = useRef(0);
   const [showLogoutModal, setShowLogoutModal] = useState(false);
   const workspaceMenuRef = useRef<HTMLDivElement | null>(null);
   const profileMenuRef = useRef<HTMLDivElement | null>(null);
   const notificationsRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    let syncInterval: ReturnType<typeof setInterval> | null = null;
+    let cancelled = false;
+    clearSessionData(queryClient);
+    const epoch = ++sessionEpoch.current;
     async function init() {
-      cleanupSensitiveStorage();
       try {
-        const current = await fetchCurrentUser();
-        if (current?.success && current.data) {
-          // /auth/me nests coordinator scope under coordinatorProfile.scope,
-          // so it must go through the same normaliser as the login payload.
-          const authenticatedUser = normalizeAuthenticatedUser(current.data);
-          // A payload the normaliser cannot classify is not a session: leaving
-          // `user` null returns the visitor to the login screen instead of
-          // opening a workspace this client cannot prove they belong to.
-          setUser(authenticatedUser);
-          setSessionUser(authenticatedUser);
-        }
+        const authenticatedUser = await fetchVerifiedSession();
+        if (cancelled || epoch !== sessionEpoch.current) return;
+        setUser(authenticatedUser);
+        setSessionUser(authenticatedUser);
       } catch {
-        // apiClient has already shown the appropriate error; do not strand the
-        // visitor behind the boot splash when a session has expired.
-        if (!window.sessionStorage.getItem('nstp-dev-session')) {
+        if (!cancelled && epoch === sessionEpoch.current) {
           setUser(null);
           setSessionUser(null);
         }
       } finally {
-        setDataReady(true);
+        if (!cancelled && epoch === sessionEpoch.current) setDataReady(true);
       }
     }
-    init();
-    return () => {
-      if (syncInterval !== null) clearInterval(syncInterval);
-    };
+    void init();
+    return () => { cancelled = true; };
   }, [queryClient]);
 
   useEffect(() => {
     const handleAuthExpired = () => {
+      sessionEpoch.current++;
+      clearSessionData(queryClient);
       setUser(null);
       setSessionUser(null);
       setActiveSection('overview');
       setDataReady(true);
     };
     window.addEventListener('auth:expired', handleAuthExpired);
-    return () => {
-      window.removeEventListener('auth:expired', handleAuthExpired);
-    };
-  }, []);
+    return () => window.removeEventListener('auth:expired', handleAuthExpired);
+  }, [queryClient]);
 
   useEffect(() => {
     const handleApiError = (event: Event) => {
@@ -258,7 +217,7 @@ export default function App() {
     };
     window.addEventListener('nstp-socket-sync', handleSocketSync);
     return () => window.removeEventListener('nstp-socket-sync', handleSocketSync);
-  }, [queryClient]);
+  }, [queryClient, user?.id, user?.role]);
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', themeMode === 'dark');
@@ -271,14 +230,12 @@ export default function App() {
 
   const refreshStudentAccess = async () => {
     if (!user || user.role !== 'student') return;
+    const epoch = sessionEpoch.current;
     try {
-      const res = await fetchCurrentUser();
-      if (res?.data) {
-        const freshUser = normalizeAuthenticatedUser(res.data);
-        if (freshUser && freshUser.id === user.id) {
+      const freshUser = await fetchVerifiedSession();
+      if (epoch === sessionEpoch.current && freshUser && freshUser.id === user.id && freshUser.role === user.role) {
           setUser(freshUser);
           setSessionUser(freshUser);
-        }
       }
     } catch {
       // Keep existing session on network error
@@ -355,8 +312,6 @@ export default function App() {
     setAccountPreferences({ ...DEFAULT_ACCOUNT_PREFERENCES, ...savedPreferences });
     setAccountActivity(savedActivity);
     setProfileDraft({ name: user.name || '', email: user.email || '' });
-    setSupportStatus(null);
-    setSupportMessage('');
   }, [user?.id]);
 
   useEffect(() => {
@@ -411,6 +366,8 @@ export default function App() {
       return;
     }
 
+    sessionEpoch.current++;
+    clearSessionData(queryClient);
     setUser(authenticatedUser);
     setSessionUser(authenticatedUser);
     setActiveSection(authenticatedUser.role === 'facilitator' ? 'facilitator' : 'overview');
@@ -429,16 +386,19 @@ export default function App() {
     setWorkspaceMenuOpen(false);
     setHeaderHint(null);
 
-    await logoutCurrentUser();
-    // Also cleared here, not only on boot. Logging out does not remount the app,
-    // so without this a second account signing in on the same tab could read the
-    // previous coordinator's cached module/assessment snapshot until a refresh.
-    cleanupSensitiveStorage();
-    navigator.serviceWorker?.controller?.postMessage({ type: 'CLEAR_SENSITIVE_CACHES' });
-
+    sessionEpoch.current++;
+    setDataReady(false);
+    clearSessionData(queryClient);
     setUser(null);
     setSessionUser(null);
     setActiveSection('overview');
+    try {
+      await logoutCurrentUser();
+    } catch {
+      toast.error('Local session cleared, but the server could not confirm sign-out. Sign out again before leaving a shared device.');
+    } finally {
+      setDataReady(true);
+    }
   };
 
   const cancelLogout = () => setShowLogoutModal(false);
@@ -530,7 +490,11 @@ export default function App() {
     </>;
   }
 
-  if (studentUser && preferredComponent && !examTaken) {
+  // A student already holding a component has had their qualification confirmed
+  // and been placed, so the exam gate must not reopen for them. Without this an
+  // account placed by an administrator who never sat the exam is offered it
+  // again, and the retake guard then refuses the attempt.
+  if (studentUser && preferredComponent && !examTaken && !componentAssigned) {
     return <>
       <QualifyingExam
         user={studentUser}
@@ -771,30 +735,6 @@ export default function App() {
     setHeaderHint('Accessibility preferences reset.');
   };
 
-  const submitSupportTicket = () => {
-    const message = supportMessage.trim();
-    if (message.length < 10) {
-      setSupportStatus('Write a short description of the concern before creating a ticket.');
-      return;
-    }
-
-    const ticket = {
-      id: `ticket-${Date.now()}`,
-      userId: user.id,
-      name: user.name,
-      email: user.email,
-      role: user.role,
-      message,
-      status: 'open',
-      createdAt: new Date().toISOString(),
-    };
-    const tickets = safeJsonParse<any[]>(localStorage.getItem('nstp-support-tickets'), []);
-    localStorage.setItem('nstp-support-tickets', JSON.stringify([ticket, ...tickets]));
-    setSupportMessage('');
-    setSupportStatus(`Support ticket ${ticket.id} was saved locally for follow-up.`);
-    setHeaderHint('Support ticket created.');
-    recordAccountActivity('Support ticket created', ticket.id);
-  };
 
   const searchCommands = [
     ...navItems.map((item) => ({
@@ -1517,32 +1457,12 @@ export default function App() {
               {accountUtility === 'help' && (
                 <div className="grid gap-3 md:grid-cols-2">
                   <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 dark:border-slate-700 dark:bg-slate-950 md:col-span-2">
-                    <label className="block text-sm font-semibold text-slate-950 dark:text-white">
-                      Create a local support ticket
-                      <textarea
-                        value={supportMessage}
-                        onChange={(event) => setSupportMessage(event.target.value)}
-                        placeholder="Describe the login, module, assessment, grade, or accessibility concern..."
-                        className="mt-2 min-h-28 w-full resize-y rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
-                      />
-                    </label>
-                    <div className="mt-3 flex flex-wrap items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={submitSupportTicket}
-                        className="clickable-button inline-flex items-center gap-2 rounded-xl bg-blue-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-800"
-                      >
-                        <Send className="h-4 w-4" />
-                        Save support ticket
-                      </button>
-                      {supportStatus && <span className="text-sm text-slate-600 dark:text-slate-300">{supportStatus}</span>}
-                    </div>
+                    <p className="font-semibold">Contact the NSTP Office</p>
+                    <p className="mt-2 text-sm">For portal concerns, contact your assigned coordinator or visit the BiPSU NSTP Office. No support tickets are stored or submitted by this portal.</p>
                   </div>
                   {[
                     ['NSTP coordinator', 'nstp.coordinator@bipsu.edu.ph', 'Program requirements, component concerns, and schedules.'],
-                    ['Technical support', 'support@nstp.edu', 'Login, device, accessibility, and portal issue assistance.'],
                     ['Registrar support', 'registrar@bipsu.edu.ph', 'Student records, enrollment verification, and official standing.'],
-                    ['Facilitator support', 'facilitator.support@nstp.edu', 'Lecture uploads, answer keys, and assessment publishing.'],
                   ].map(([title, email, detail]) => (
                     <a
                       key={title}

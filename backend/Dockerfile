@@ -12,7 +12,7 @@
 # will fail on the COPY below; that failure is intentional and preferable to
 # silently reverting to unpinned installs.
 
-FROM node:20-alpine AS builder
+FROM node:24-alpine AS builder
 WORKDIR /app
 # openssl is needed at generate time, not just at run time: Prisma's platform
 # detection reads the OpenSSL version to choose an engine, and schema.prisma sets
@@ -39,7 +39,7 @@ RUN npm ci --workspace backend --include-workspace-root --include=dev
 COPY backend/prisma ./backend/prisma
 RUN npm run prisma:generate --workspace backend
 
-FROM node:20-alpine
+FROM node:24-alpine
 WORKDIR /app
 RUN apk add --no-cache openssl
 

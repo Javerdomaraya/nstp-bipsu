@@ -1,12 +1,14 @@
 import type { NstpModule, NstpRole } from '../data/nstpData';
 import { apiDel, apiGet, apiPatch, apiPost } from './apiClient';
 
-type ModuleEditorRole = Extract<NstpRole, 'admin' | 'coordinator'>;
+type ModuleEditorRole = Extract<NstpRole, 'admin' | 'coordinator' | 'facilitator'>;
 type ModuleReaderRole = NstpRole;
 type ApiEnvelope<T> = { success: boolean; data: T };
 
 function managementBase(role: ModuleEditorRole) {
-  return role === 'coordinator' ? '/nstp/coordinators/modules' : '/nstp/admin/modules';
+  if (role === 'coordinator') return '/nstp/coordinators/modules';
+  if (role === 'facilitator') return '/nstp/instructors/modules';
+  return '/nstp/admin/modules';
 }
 
 function readerBase(role: ModuleReaderRole) {

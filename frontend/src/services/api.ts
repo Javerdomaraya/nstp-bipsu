@@ -7,35 +7,35 @@ type AuditLogEntry = { id: string; actor: string; action: string; detail?: strin
 const BASE = '/nstp/admin';
 
 export async function fetchAccounts() {
-  return apiGet<NstpAccount[]>(`${BASE}/accounts`, []);
+  return apiGet<NstpAccount[]>(`${BASE}/accounts`);
 }
 
 export async function upsertAccount(payload: NstpAccount) {
-  return apiPost<NstpAccount>(`${BASE}/accounts`, payload, null as unknown as NstpAccount);
+  return apiPost<NstpAccount>(`${BASE}/accounts`, payload);
 }
 
 export async function deleteAccount(id: string) {
-  return apiDel<{ deleted: string }>(`${BASE}/accounts/${id}`, null as unknown as { deleted: string });
+  return apiDel<{ deleted: string }>(`${BASE}/accounts/${id}`);
 }
 
 export async function fetchStudents() {
-  return apiGet<NstpStudent[]>(`${BASE}/students`, []);
+  return apiGet<NstpStudent[]>(`${BASE}/students`);
 }
 
 export async function upsertStudent(payload: NstpStudent) {
-  return apiPost<NstpStudent>(`${BASE}/students`, payload, null as unknown as NstpStudent);
+  return apiPost<NstpStudent>(`${BASE}/students`, payload);
 }
 
 export async function deleteStudent(id: string) {
-  return apiDel<{ deleted: string }>(`${BASE}/students/${id}`, null as unknown as { deleted: string });
+  return apiDel<{ deleted: string }>(`${BASE}/students/${id}`);
 }
 
 export async function patchStudent(id: string, patch: Partial<NstpStudent>) {
-  return apiPatch<NstpStudent>(`${BASE}/students/${encodeURIComponent(id)}`, patch, null as unknown as NstpStudent);
+  return apiPatch<NstpStudent>(`${BASE}/students/${encodeURIComponent(id)}`, patch);
 }
 
 export async function fetchModules() {
-  return apiGet<NstpModule[]>(`${BASE}/modules`, []);
+  return apiGet<NstpModule[]>(`${BASE}/modules`);
 }
 
 export async function upsertModule(payload: NstpModule) {
@@ -49,64 +49,64 @@ export async function deleteModule(id: string) {
 }
 
 export async function fetchAssessments() {
-  return apiGet<NstpAssessment[]>(`${BASE}/assessments`, []);
+  return apiGet<NstpAssessment[]>(`${BASE}/assessments`);
 }
 
 export async function upsertAssessment(payload: NstpAssessment) {
-  return apiPost<NstpAssessment>(`${BASE}/assessments`, payload, null as unknown as NstpAssessment);
+  return apiPost<NstpAssessment>(`${BASE}/assessments`, payload);
 }
 
 export async function deleteAssessment(id: string) {
-  return apiDel<{ deleted: string }>(`${BASE}/assessments/${id}`, null as unknown as { deleted: string });
+  return apiDel<{ deleted: string }>(`${BASE}/assessments/${id}`);
 }
 
 export async function fetchGrades() {
-  return apiGet<NstpGradeRecord[]>(`${BASE}/grades`, []);
+  return apiGet<NstpGradeRecord[]>(`${BASE}/grades`);
 }
 
 export async function upsertGrade(payload: NstpGradeRecord) {
-  return apiPost<NstpGradeRecord>(`${BASE}/grades`, payload, null as unknown as NstpGradeRecord);
+  return apiPost<NstpGradeRecord>(`${BASE}/grades`, payload);
 }
 
 export async function deleteGrade(gradeId: string) {
-  return apiDel<{ deleted: string }>(`${BASE}/grades/${gradeId}`, null as unknown as { deleted: string });
+  return apiDel<{ deleted: string }>(`${BASE}/grades/${gradeId}`);
 }
 
 export async function fetchTrainingGroups() {
-  return apiGet<NstpTrainingGroup[]>(`${BASE}/training-groups`, []);
+  return apiGet<NstpTrainingGroup[]>(`${BASE}/training-groups`);
 }
 
 export async function upsertTrainingGroup(payload: NstpTrainingGroup) {
-  return apiPost<NstpTrainingGroup>(`${BASE}/training-groups`, payload, null as unknown as NstpTrainingGroup);
+  return apiPost<NstpTrainingGroup>(`${BASE}/training-groups`, payload);
 }
 
 export async function deleteTrainingGroup(id: string) {
-  return apiDel<{ deleted: string }>(`${BASE}/training-groups/${id}`, null as unknown as { deleted: string });
+  return apiDel<{ deleted: string }>(`${BASE}/training-groups/${id}`);
 }
 
 export async function fetchAttendanceRecords() {
-  return apiGet<NstpAttendanceRecord[]>(`${BASE}/attendance-records`, []);
+  return apiGet<NstpAttendanceRecord[]>(`${BASE}/attendance-records`);
 }
 
 export async function upsertAttendanceRecord(payload: NstpAttendanceRecord) {
-  return apiPost<NstpAttendanceRecord>(`${BASE}/attendance-records`, payload, null as unknown as NstpAttendanceRecord);
+  return apiPost<NstpAttendanceRecord>(`${BASE}/attendance-records`, payload);
 }
 
 export async function fetchAttendanceSessions() {
-  return apiGet<NstpAttendanceSession[]>(`${BASE}/attendance-sessions`, []);
+  return apiGet<NstpAttendanceSession[]>(`${BASE}/attendance-sessions`);
 }
 
 export async function upsertAttendanceSession(payload: NstpAttendanceSession) {
-  return apiPost<NstpAttendanceSession>(`${BASE}/attendance-sessions`, payload, null as unknown as NstpAttendanceSession);
+  return apiPost<NstpAttendanceSession>(`${BASE}/attendance-sessions`, payload);
 }
 
 export async function fetchQualifyingResults() {
-  return apiGet<QualifyingExamResult[]>(`${BASE}/qualifying-results`, []);
+  return apiGet<QualifyingExamResult[]>(`${BASE}/qualifying-results`);
 }
 
 export async function fetchAdminQualifyingAttempts(userId?: string) {
   const query = userId ? `?userId=${encodeURIComponent(userId)}` : '';
-  return apiGet<{ success: boolean; data: any[] }>(`${BASE}/qualifying-exam/attempts${query}`, { success: true, data: [] });
+  return apiGet<{ success: boolean; data: any[] }>(`${BASE}/qualifying-exam/attempts${query}`);
 }
 
 export async function voidAdminQualifyingExamAttempt(attemptId: string, payload: { reason: string; unplace?: boolean }) {
@@ -114,11 +114,11 @@ export async function voidAdminQualifyingExamAttempt(attemptId: string, payload:
 }
 
 export async function fetchMyQualifyingResults() {
-  return apiGet<any[]>('/nstp/students/me/qualifying-results', []);
+  return apiGet<any[]>('/nstp/students/me/qualifying-results');
 }
 
 export async function upsertQualifyingResult(payload: QualifyingExamResult) {
-  return apiPost<QualifyingExamResult>(`${BASE}/qualifying-results`, payload, null as unknown as QualifyingExamResult);
+  return apiPost<QualifyingExamResult>(`${BASE}/qualifying-results`, payload);
 }
 
 export type ComponentCapacityInfo = {
@@ -140,53 +140,59 @@ export type ComponentCapacityResponse = {
 
 export async function fetchComponentCapacities() {
   return apiGet<{ success: boolean; data: ComponentCapacityResponse } | null>(
-    `${BASE}/components/capacity`,
-    null
+    `${BASE}/components/capacity`
   );
 }
 
 export async function fetchComponentState() {
-  return apiGet<ComponentApplicationState[]>(`${BASE}/component-state`, []);
+  return apiGet<ComponentApplicationState[]>(`${BASE}/component-state`);
 }
 
 export async function upsertComponentState(payload: ComponentApplicationState) {
-  return apiPost<ComponentApplicationState>(`${BASE}/component-state`, payload, null as unknown as ComponentApplicationState);
+  return apiPost<ComponentApplicationState>(`${BASE}/component-state`, payload);
 }
 
 export async function fetchPendingRegistrations() {
-  return apiGet<PendingStudentRegistration[]>(`${BASE}/pending-registrations`, []);
+  return apiGet<PendingStudentRegistration[]>(`${BASE}/pending-registrations`);
 }
 
 export async function upsertPendingRegistration(payload: PendingStudentRegistration) {
-  return apiPost<PendingStudentRegistration>(`${BASE}/pending-registrations`, payload, null as unknown as PendingStudentRegistration);
+  return apiPost<PendingStudentRegistration>(`${BASE}/pending-registrations`, payload);
 }
 
 export async function deletePendingRegistration(id: string) {
-  return apiDel<{ deleted: string }>(`${BASE}/pending-registrations/${id}`, null as unknown as { deleted: string });
+  return apiDel<{ deleted: string }>(`${BASE}/pending-registrations/${id}`);
 }
 
 export async function fetchCurrentUser() {
-  return apiGet<{ success: boolean; data: Record<string, any> } | null>('/auth/me', null);
+  return apiGet<{ success: boolean; data: Record<string, any> } | null>('/auth/me');
 }
 
 export async function logoutCurrentUser() {
-  return apiPost<null>('/auth/logout', {}, null);
+  return apiPost<null>('/auth/logout', {});
 }
 
 export async function updateCurrentUser(payload: Record<string, any>) {
-  return apiPut<{ success: boolean; data: Record<string, any> } | null>('/auth/me', payload, null);
+  return apiPut<{ success: boolean; data: Record<string, any> } | null>('/auth/me', payload);
 }
 
 export async function fetchAuditLog() {
-  return apiGet<AuditLogEntry[]>(`${BASE}/audit-log`, []);
+  return apiGet<AuditLogEntry[]>(`${BASE}/audit-log`);
 }
 
 export async function upsertAuditLogEntry(payload: AuditLogEntry) {
-  return apiPost<AuditLogEntry>(`${BASE}/audit-log`, payload, null as unknown as AuditLogEntry);
+  return apiPost<AuditLogEntry>(`${BASE}/audit-log`, payload);
 }
 
 export async function batchUpsert<T>(collection: string, records: T[]) {
-  return apiPost<{ upserted: number }>(`${BASE}/${collection}/batch`, records, null as unknown as { upserted: number });
+  const result = await apiPost<{ success: boolean; data?: { upserted: number }; upserted?: number; failed?: number }>(`${BASE}/${collection}/batch`, records);
+  if (result?.success === false && Number.isInteger(result.upserted) && Number.isInteger(result.failed)) {
+    throw new Error(`Batch incomplete: ${result.upserted} saved, ${result.failed} failed. Review the refreshed records before retrying.`);
+  }
+  if (result?.success !== true || result.data?.upserted !== records.length) {
+    throw new Error('The server could not confirm the complete batch. Review current records before retrying.');
+  }
+  return result.data;
 }
 
 // --- Address API ---
@@ -196,17 +202,17 @@ export type Municipality = { code: string; name: string; provinceCode: string };
 export type Barangay = { code: string; name: string; municipalityCode: string };
 
 export async function fetchProvinces() {
-  return apiGet<{ success: boolean; data: Province[] }>('/address/provinces', { success: false, data: [] });
+  return apiGet<{ success: boolean; data: Province[] }>('/address/provinces');
 }
 
 export async function fetchMunicipalities(provinceCode: string) {
-  return apiGet<{ success: boolean; data: Municipality[] }>(`/address/municipalities?provinceCode=${encodeURIComponent(provinceCode)}`, { success: false, data: [] });
+  return apiGet<{ success: boolean; data: Municipality[] }>(`/address/municipalities?provinceCode=${encodeURIComponent(provinceCode)}`);
 }
 
 export async function searchBarangays(municipalityCode: string, query: string) {
   const params = new URLSearchParams({ municipalityCode });
   if (query) params.set('q', query);
-  return apiGet<{ success: boolean; data: Barangay[] }>(`/address/barangays/search?${params.toString()}`, { success: false, data: [] });
+  return apiGet<{ success: boolean; data: Barangay[] }>(`/address/barangays/search?${params.toString()}`);
 }
 
 // --- Announcements API ---
@@ -224,13 +230,13 @@ export type Announcement = {
 };
 
 export async function fetchAnnouncements() {
-  return apiGet<Announcement[]>('/nstp/announcements', []);
+  return apiGet<Announcement[]>('/nstp/announcements');
 }
 
 export async function createAnnouncement(payload: { title: string; message: string; audience: string; priority: string }) {
-  return apiPost<Announcement>('/nstp/announcements', payload, null as unknown as Announcement);
+  return apiPost<Announcement>('/nstp/announcements', payload);
 }
 
 export async function deleteAnnouncement(id: string) {
-  return apiDel<{ id: string; deleted: boolean }>(`/nstp/announcements/${encodeURIComponent(id)}`, { id, deleted: false });
+  return apiDel<{ id: string; deleted: boolean }>(`/nstp/announcements/${encodeURIComponent(id)}`);
 }

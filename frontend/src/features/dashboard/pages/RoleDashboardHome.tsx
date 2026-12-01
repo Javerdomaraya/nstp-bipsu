@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import {
   Award,
   Bell,
@@ -27,12 +27,11 @@ import StatCard from '../../../components/common/StatCard';
 import StatCardSkeleton from '../../../components/common/skeletons/StatCardSkeleton';
 import DataTable, { ColumnDef } from '../../../components/common/DataTable';
 import type { NstpModule } from '../../../data/nstpData';
-import { useStudents, useModules, useAssessments, usePendingRegistrations } from '../../../hooks/index';
+import { useStudents, useModules, useAssessments, usePendingRegistrations, useAnnouncements } from '../../../hooks/index';
 import { getCurrentSchoolYear } from '../../../utils/academicYear';
 import { getCurrentAcademicYear } from '../../../utils/academicYear';
-import { apiGet } from '../../../services/apiClient';
+import { fetchStudentReport } from '../../../services/studentLearning';
 import type { AuthenticatedUser } from '../../../services/authUser';
-import type { SemesterGrade } from '../../../services/grades';
 
 type RoleDashboardHomeProps = {
   /**
@@ -93,20 +92,24 @@ const roleCopy = {
 };
 
 export default function RoleDashboardHome({ user, role, onNavigate }: RoleDashboardHomeProps) {
-  const { data: students = [], isLoading: studentsLoading } = useStudents();
-  const { data: modules = [], isLoading: modulesLoading } = useModules();
-  const { data: assessments = [], isLoading: assessmentsLoading } = useAssessments();
-  const [grades, setGrades] = useState<SemesterGrade[]>([]);
-  const { data: pending = [] } = usePendingRegistrations();
+  const isAdmin = user.role === 'admin' && role === 'admin';
+  const isStudent = user.role === 'student' && role === 'student';
+  const learning = useQuery({ queryKey: ['student-report', user.id], queryFn: () => fetchStudentReport(user.id), enabled: isStudent });
+  const { data: students = [], isLoading: studentsLoading } = useStudents({ enabled: isAdmin });
+  const { data: adminModules = [], isLoading: adminModulesLoading } = useModules({ enabled: isAdmin });
+  const { data: adminAssessments = [], isLoading: adminAssessmentsLoading } = useAssessments({ enabled: isAdmin });
+  const { data: pending = [] } = usePendingRegistrations({ enabled: isAdmin });
+  const notices = useAnnouncements({ enabled: isStudent || isAdmin });
+  const modules = isStudent ? learning.data?.modules ?? [] : adminModules;
+  const assessments = isStudent ? learning.data?.assessments ?? [] : adminAssessments;
+  const grades = learning.data?.grades ?? [];
+  const completedIds = new Set(learning.data?.completedIds ?? []);
+  const modulesLoading = isStudent ? learning.isPending : adminModulesLoading;
+  const assessmentsLoading = isStudent ? learning.isPending : adminAssessmentsLoading;
   const copy = roleCopy[role] || roleCopy.student;
 
   const publishedAssessments = assessments.filter((assessment) => assessment.status === 'published');
   const facilitatorOwned = assessments.filter((assessment) => assessment.ownerId === user.id);
-  useEffect(() => {
-    if (role !== 'student') return;
-    apiGet<{ success: boolean; data: SemesterGrade[] }>('/nstp/students/me/grades')
-      .then((response) => setGrades(response.data)).catch(() => setGrades([]));
-  }, [role, user.id]);
   const activeAcademicYear = getCurrentAcademicYear();
   const activeGrades = grades.filter((grade) => grade.schoolYear === activeAcademicYear);
   const studentGrade = activeGrades.find((grade) => grade.semester === 'SECOND') || activeGrades.find((grade) => grade.semester === 'FIRST');
@@ -144,12 +147,12 @@ export default function RoleDashboardHome({ user, role, onNavigate }: RoleDashbo
   // exactly what the falsy branches produce when there is no student to read.
   const studentUser = user.role === 'student' ? user : null;
   const firstName = user.name?.split(' ')[0] || (role === 'student' ? 'Student' : 'User');
-  const commonModuleHours = modules.filter((m) => !m.component || m.component === 'Common').reduce((sum, m) => sum + m.hours, 0);
+  const commonModuleHours = learning.data?.commonHours ?? 0;
   const studentMilestones = [
     { label: 'General Education', value: studentUser?.generalEducationComplete ? 100 : Math.min(95, Math.round((commonModuleHours / 25) * 100)) },
-    { label: 'Component Exam', value: studentUser?.examTaken ? 100 : 20 },
-    { label: 'Classification', value: user.component ? 100 : 50 },
-    { label: 'Grade Release', value: studentGrade ? 100 : 35 },
+    { label: 'Component Exam', value: studentUser?.examTaken ? 100 : 0 },
+    { label: 'Classification', value: user.component ? 100 : 0 },
+    { label: 'Grade Release', value: studentGrade ? 100 : 0 },
   ];
   const overallMilestoneProgress = role === 'student'
     ? Math.min(100, Math.round(studentMilestones.reduce((acc, m) => acc + m.value, 0) / studentMilestones.length))
@@ -248,16 +251,10 @@ export default function RoleDashboardHome({ user, role, onNavigate }: RoleDashbo
         'Answer key controls available',
       ]
       : [
-        'Common Module path available',
-        'Assessment list ready for review',
-        'Grade and component records connected',
+        ...(learning.data?.attempts.slice(0, 3).map(attempt => `${attempt.title}: ${attempt.score == null ? 'Not scored' : attempt.score + '%'}`) ?? []),
       ];
 
-  const announcements = [
-    { title: role === 'facilitator' ? 'Lecture Upload Window' : 'Common Module Schedule', date: 'May 24, 2026', icon: CalendarDays },
-    { title: role === 'admin' ? 'Enrollment Review Queue' : 'Assessment Guidelines', date: 'May 20, 2026', icon: BookOpen },
-    { title: 'NSTP Orientation', date: 'May 15, 2026', icon: Megaphone },
-  ];
+  const announcements = (notices.data ?? []).slice(0, 3).map(item => ({ id: item.id, title: item.title, date: new Date(item.createdAt).toLocaleDateString(), icon: Megaphone }));
 
   const studentModuleColumns: ColumnDef<NstpModule>[] = [
     {
@@ -307,9 +304,9 @@ export default function RoleDashboardHome({ user, role, onNavigate }: RoleDashbo
       header: 'Status',
       align: 'center',
       width: 'w-32',
-      render: (_mod, index) => {
-        const isDone = index < 2;
-        const isCurrent = index === 2;
+      render: (mod) => {
+        const isDone = completedIds.has(mod.id);
+        const isCurrent = !isDone && mod.id === modules.find(item => !completedIds.has(item.id))?.id;
         return (
           <span
             className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold ${
@@ -342,6 +339,9 @@ export default function RoleDashboardHome({ user, role, onNavigate }: RoleDashbo
       ),
     },
   ];
+
+  if (isStudent && learning.isPending) return <div role="status" className="bento-panel p-6">Loading your verified learning records…</div>;
+  if (isStudent && learning.isError) return <div role="alert" className="bento-panel p-6">Unable to verify your learning records. <button className="underline" onClick={() => void learning.refetch()}>Retry</button></div>;
 
   return (
     <div className={role === 'student' ? 'h-full text-[#071733] dark:bg-slate-950' : 'h-full overflow-auto bg-[#f4f7fb] p-3 text-[#071733] dark:bg-slate-950 md:p-5'}>
@@ -690,6 +690,7 @@ export default function RoleDashboardHome({ user, role, onNavigate }: RoleDashbo
                   </div>
                 </div>
               ))}
+              {activityFeed.length === 0 && <p className="text-sm text-slate-500">No recorded assessment activity yet.</p>}
             </div>
           </div>
         </section>
@@ -704,7 +705,7 @@ export default function RoleDashboardHome({ user, role, onNavigate }: RoleDashbo
               {announcements.map((item) => {
                 const Icon = item.icon;
                 return (
-                  <div key={item.title} className="flex items-center gap-3 rounded-xl border border-slate-100 bg-slate-50 p-3 dark:border-slate-800 dark:bg-slate-950">
+                  <div key={item.id} className="flex items-center gap-3 rounded-xl border border-slate-100 bg-slate-50 p-3 dark:border-slate-800 dark:bg-slate-950">
                     <span className="grid h-10 w-10 place-items-center rounded-xl bg-white text-blue-700 dark:bg-slate-900 dark:text-blue-300">
                       <Icon className="h-4 w-4" />
                     </span>
@@ -715,6 +716,9 @@ export default function RoleDashboardHome({ user, role, onNavigate }: RoleDashbo
                   </div>
                 );
               })}
+              {notices.isLoading && <p role="status" className="text-sm text-slate-500">Loading announcements…</p>}
+              {notices.isError && <p role="alert" className="text-sm text-slate-500">Announcements could not be loaded.</p>}
+              {!notices.isLoading && !notices.isError && announcements.length === 0 && <p className="text-sm text-slate-500">No announcements yet.</p>}
             </div>
           </div>
 

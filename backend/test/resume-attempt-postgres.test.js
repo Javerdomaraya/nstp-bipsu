@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 // Real PostgreSQL database URL (pointing to nstp_fresh_test)
-process.env.DATABASE_URL ||= 'postgresql://neondb_owner:npg_2wuOR3NhbaAF@ep-long-truth-a1cnk55w.ap-southeast-1.aws.neon.tech/nstp_fresh_test?sslmode=require';
+// DATABASE_URL must be supplied explicitly; never fall back to a remote database.
 enforceTestDatabase();
 
 const { default: prisma } = await import('../src/db/prisma.js');

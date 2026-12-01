@@ -233,7 +233,7 @@ describe('coordinator screens consume scoped server data', () => {
   it('builds coordinator reports from coordinator-scoped endpoints instead of admin or mock state', async () => {
     const reports = await readFile(reportsUrl, 'utf8');
     expect(reports).toContain('fetchCoordinatorStudents(');
-    expect(reports).toContain('fetchCoordinatorGrades(');
+    expect(reports).toContain('fetchAllSemesterGrades(isAdmin ? fetchAdminGrades : fetchCoordinatorGrades');
     expect(reports).toContain("fetchManagedModules('coordinator')");
     expect(reports).toContain("fetchManagedAssessments('coordinator')");
     // Reports fork: coordinator figures come exclusively from coordinatorData,

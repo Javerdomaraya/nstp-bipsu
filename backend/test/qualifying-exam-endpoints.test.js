@@ -7,6 +7,7 @@ enforceTestDatabase();
 
 const { default: prisma } = await import('../src/db/prisma.js');
 const {
+  adminVoidQualifyingExamAttempt,
   startMyQualifyingExam,
   submitMyQualifyingExam,
 } = await import('../src/modules/nstp/nstp.controller.js');
@@ -154,6 +155,40 @@ test('a student cannot exceed attempts', async () => {
   assert.match(res.body.error, /maximum allowed qualifying exam attempts/);
 });
 
+test('a resumed attempt with no exam questions is refused, not served empty', async () => {
+  // Student completed 25 hours and already holds an unexpired STARTED attempt
+  prisma.moduleProgress.findMany = async () => [
+    { completedAt: new Date(), module: { hours: 25 } },
+  ];
+  prisma.qualifyingExamAttempt.findFirst = async () => ({
+    id: 'attempt-empty',
+    userId: 'student-1',
+    examId: 'exam-qualifying-001',
+    status: 'STARTED',
+    startedAt: new Date(),
+    expiresAt: new Date(Date.now() + 30 * 60 * 1000),
+    preferredComponent: 'CWTS',
+  });
+  prisma.exam.findFirst = async () => ({
+    id: 'exam-qualifying-001',
+    title: 'NSTP Qualifying Examination',
+    questions: [],
+  });
+
+  const req = {
+    user: { id: 'student-1', name: 'Student One', email: 's1@test.com' },
+    student: { id: 'sp-1', userId: 'student-1' },
+    body: { preferredComponent: 'CWTS' },
+  };
+  const res = mockResponse();
+
+  await startMyQualifyingExam(req, res);
+
+  assert.equal(res.statusCode, 404);
+  assert.equal(res.body.success, false);
+  assert.equal(res.body.data, undefined);
+});
+
 test('a student cannot submit a score', async () => {
   // 1. Validation schema rejects client submission containing a score
   const validator = validateRequest(submitQualifyingExamSchema);
@@ -207,8 +242,16 @@ test('a student cannot submit a score', async () => {
       { id: 'q-1', prompt: 'Q1', options: ['Wrong', 'Right'], answer: { correctIndex: 1 } },
     ],
   });
+  let persistedAccount = null;
   prisma.$transaction = async (cb) => {
     const tx = {
+      user: {
+        findUnique: async () => ({ data: {} }),
+        update: async ({ data }) => {
+          persistedAccount = data;
+          return data;
+        },
+      },
       $queryRaw: async () => [defaultMockAppState],
       componentApplicationState: {
         findFirst: async () => defaultMockAppState,
@@ -247,6 +290,142 @@ test('a student cannot submit a score', async () => {
   assert.equal(validRes.body.success, true);
   assert.equal(validRes.body.data.score, 100, 'Score must be computed 100% on server from answer key');
   assert.equal(validRes.body.data.status, 'assigned-preferred');
+
+  // The outcome must be persisted to the account as well as returned: the client
+  // rebuilds its session from /auth/me, which reads this row.
+  assert.equal(persistedAccount.data.examTaken, true, 'examTaken must be stored for the account');
+  assert.equal(persistedAccount.data.examScore, 100, 'examScore must be stored for the account');
+  assert.equal(persistedAccount.data.componentAccessStatus, 'assigned-preferred');
+  assert.equal(persistedAccount.data.component, 'CWTS', 'a placed student gets the component label the client can parse');
+});
+
+test('a failed submission is recorded on the account and grants no component access', async () => {
+  prisma.qualifyingExamAttempt.findFirst = async () => ({
+    id: 'attempt-1',
+    userId: 'student-1',
+    status: 'STARTED',
+    startedAt: new Date(),
+    expiresAt: new Date(Date.now() + 30 * 60 * 1000),
+    preferredComponent: 'CWTS',
+    attemptNumber: 1,
+  });
+  prisma.exam.findFirst = async () => ({
+    id: 'qualifying-exam-master',
+    questions: [
+      { id: 'q-1', prompt: 'Q1', options: ['Wrong', 'Right'], answer: { correctIndex: 1 } },
+    ],
+  });
+
+  let persistedAccount = null;
+  prisma.$transaction = async (cb) => cb({
+    $queryRaw: async () => [defaultMockAppState],
+    user: {
+      findUnique: async () => ({ data: { preferredComponent: 'CWTS', generalEducationComplete: true } }),
+      update: async ({ data }) => {
+        persistedAccount = data;
+        return data;
+      },
+    },
+    componentApplicationState: { findFirst: async () => defaultMockAppState },
+    qualifyingExamResult: {
+      findMany: async () => [],
+      findFirst: async () => null,
+      upsert: async ({ create }) => ({ id: create.id, ...create }),
+    },
+    qualifyingExamAttempt: { update: async ({ data }) => data },
+    studentProfile: { findUnique: async () => ({ id: 'sp-1', userId: 'student-1' }) },
+    enrollment: { findMany: async () => [] },
+    nSTPComponent: { findFirst: async () => ({ id: 'comp-cwts', type: 'CWTS' }) },
+  });
+
+  // Shaped like a real request: authenticate.js sets only id/email/role, so the
+  // stored account data has to come back from the transaction's own read.
+  const req = {
+    user: { id: 'student-1', name: 'Student One', email: 's1@test.com' },
+    student: { id: 'sp-1', userId: 'student-1' },
+    body: {
+      attemptId: 'attempt-1',
+      preferredComponent: 'CWTS',
+      answers: [{ questionId: 'q-1', optionIndex: 0 }], // wrong -> 0%, below the 70% bar
+    },
+  };
+  const res = mockResponse();
+
+  await submitMyQualifyingExam(req, res);
+
+  assert.equal(res.statusCode, 201);
+  assert.equal(res.body.data.status, 'not-qualified');
+  assert.equal(res.body.data.assignedComponent, null);
+  assert.equal(persistedAccount.data.examTaken, true, 'a failed attempt still counts as taken');
+  assert.equal(persistedAccount.data.examScore, 0);
+  assert.equal(persistedAccount.data.componentAccessStatus, 'not-qualified');
+  assert.equal(persistedAccount.data.component, undefined, 'no component access without a placement');
+  assert.equal(persistedAccount.data.preferredComponent, 'CWTS', 'existing account data must survive the merge');
+  assert.equal(persistedAccount.data.generalEducationComplete, true);
+});
+
+test('voiding an attempt releases the account flags so the retake is reachable', async () => {
+  const attempt = {
+    id: 'attempt-v',
+    userId: 'student-1',
+    status: 'not-qualified',
+    score: 13,
+    createdAt: new Date(),
+    assignedComponent: null,
+  };
+  const accountData = {
+    preferredComponent: 'CWTS',
+    examTaken: true,
+    examScore: 13,
+    componentAccessStatus: 'not-qualified',
+  };
+  let written = null;
+  prisma.$transaction = async (cb) => cb({
+    qualifyingExamAttempt: {
+      findUnique: async () => attempt,
+      updateMany: async () => ({ count: 1 }),
+      findFirst: async () => null,
+    },
+    qualifyingExamResult: { updateMany: async () => ({ count: 1 }) },
+    studentProfile: { findFirst: async () => ({ id: 'sp-1' }), update: async () => ({ id: 'sp-1' }) },
+    enrollment: { updateMany: async () => ({ count: 1 }) },
+    grade: { count: async () => 0 },
+    auditLogEntry: { create: async () => ({ id: 'audit-1' }) },
+    user: {
+      findUnique: async () => ({ data: { ...accountData } }),
+      update: async ({ data }) => {
+        written = data;
+        return data;
+      },
+    },
+  });
+
+  const req = {
+    user: { id: 'admin-1', role: 'ADMIN' },
+    params: { id: 'attempt-v' },
+    body: { reason: 'Coordinator approved a retake.' },
+  };
+
+  const res = mockResponse();
+  await adminVoidQualifyingExamAttempt(req, res);
+
+  assert.equal(res.statusCode, 200);
+  assert.equal(written.data.examTaken, false, 'a stored outcome must not block the retake the void grants');
+  assert.equal(written.data.componentAccessStatus, 'not-qualified', 'placement flags stay when unplace was not requested');
+  assert.equal(written.data.preferredComponent, 'CWTS', 'the rest of the account data survives');
+  assert.equal(written.data.examScore, 13, 'the voided score stays on the record');
+
+  // Same void, this time unplacing: the stale component access goes with it.
+  const unplaceRes = mockResponse();
+  await adminVoidQualifyingExamAttempt(
+    { ...req, body: { reason: 'Coordinator approved a retake.', unplace: true } },
+    unplaceRes,
+  );
+
+  assert.equal(unplaceRes.statusCode, 200);
+  assert.equal(written.data.examTaken, false);
+  assert.equal(written.data.component, null, 'an unplaced student must not keep LMS access');
+  assert.equal(written.data.componentAccessStatus, 'voided');
 });
 
 test('a student cannot submit after expiresAt', async () => {
@@ -322,6 +501,10 @@ test('two concurrent submits for the last slot yield one assigned-preferred and 
   prisma.$transaction = async (cb) => {
     const tx = {
       $queryRaw: async () => [appState],
+      user: {
+        findUnique: async () => ({ data: {} }),
+        update: async ({ data }) => data,
+      },
       componentApplicationState: {
         findFirst: async () => appState,
       },

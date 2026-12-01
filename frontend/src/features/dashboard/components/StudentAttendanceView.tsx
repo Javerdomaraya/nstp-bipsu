@@ -1,6 +1,7 @@
 import React, { useMemo } from 'react';
 import { CalendarDays, CheckCircle2, Clock, XCircle, ArrowLeft } from 'lucide-react';
-import { useAttendanceRecords, useAttendanceSessions } from '../../../hooks/index';
+import { useQuery } from '@tanstack/react-query';
+import { fetchMyAttendance } from '../../../services/attendance';
 import type { AuthenticatedUser } from '../../../services/authUser';
 
 export default function StudentAttendanceView({
@@ -10,14 +11,9 @@ export default function StudentAttendanceView({
   user: AuthenticatedUser;
   onBack?: () => void;
 }) {
-  const { data: sessions = [] } = useAttendanceSessions();
-  const { data: records = [] } = useAttendanceRecords();
-
-  const studentKey = ('studentId' in user ? (user as { studentId?: string }).studentId : null) || user.id;
-  const myRecords = useMemo(
-    () => records.filter((r) => r.studentId === studentKey || r.studentId === user.id || r.studentId === '21-10042'),
-    [records, studentKey, user.id],
-  );
+  const attendance = useQuery({ queryKey: ['student-attendance', user.id], queryFn: fetchMyAttendance });
+  const sessions = attendance.data?.sessions ?? [];
+  const myRecords = attendance.data?.records ?? [];
 
   const sessionAttendance = useMemo(() => {
     return sessions.map((session) => {
@@ -37,7 +33,10 @@ export default function StudentAttendanceView({
   const totalLogged = myRecords.length;
   const attendanceRate = totalLogged > 0
     ? Math.round(((presentCount + lateCount) / totalLogged) * 100)
-    : 100;
+    : null;
+
+  if (attendance.isPending) return <p role="status" className="bento-panel p-6">Loading your attendance records…</p>;
+  if (attendance.isError) return <p role="alert" className="bento-panel p-6">Attendance records could not be loaded. <button className="underline" onClick={() => void attendance.refetch()}>Retry</button></p>;
 
   return (
     <div className="space-y-5">
@@ -72,7 +71,7 @@ export default function StudentAttendanceView({
             </span>
             <div>
               <p className="text-2xl font-bold text-slate-950 dark:text-white">{sessions.length}</p>
-              <p className="text-xs font-medium text-slate-500 dark:text-slate-400">Sessions Held</p>
+              <p className="text-xs font-medium text-slate-500 dark:text-slate-400">Recorded Sessions</p>
             </div>
           </div>
         </div>
@@ -107,7 +106,7 @@ export default function StudentAttendanceView({
               <CheckCircle2 className="h-5 w-5" />
             </span>
             <div>
-              <p className="text-2xl font-bold text-slate-950 dark:text-white">{attendanceRate}%</p>
+              <p className="text-2xl font-bold text-slate-950 dark:text-white">{attendanceRate === null ? '—' : `${attendanceRate}%`}</p>
               <p className="text-xs font-medium text-slate-500 dark:text-slate-400">Attendance Rate</p>
             </div>
           </div>

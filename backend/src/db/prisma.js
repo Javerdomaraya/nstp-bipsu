@@ -38,11 +38,16 @@ if (process.env.NODE_ENV !== 'production') {
 }
 
 export async function isPostgresReady() {
+  let timer;
   try {
-    await prisma.$queryRaw`SELECT 1`;
-    return true;
+    return await Promise.race([
+      prisma.$queryRaw`SELECT 1`.then(() => true, () => false),
+      new Promise(resolve => { timer = setTimeout(() => resolve(false), 3000); }),
+    ]);
   } catch {
     return false;
+  } finally {
+    clearTimeout(timer);
   }
 }
 

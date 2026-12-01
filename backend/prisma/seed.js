@@ -8,10 +8,15 @@ import {
   isTeacherEducationProgram,
 } from '../src/constants/bipsuPrograms.js';
 
-export const DEMO_PASSWORD = 'Password123!';
+export const DEMO_PASSWORD = process.env.DEMO_PASSWORD;
 
 export async function runSeed() {
   console.log('🚀 Running idempotent comprehensive Prisma seed script against Neon PostgreSQL...');
+  const connectionString = process.env.DATABASE_URL;
+  if (!connectionString || !new URL(connectionString).pathname.endsWith('_test') || process.env.NODE_ENV === 'production') {
+    throw new Error('Demo seeding requires a disposable database ending in _test and a non-production environment.');
+  }
+  if (!DEMO_PASSWORD || DEMO_PASSWORD.length < 12) throw new Error('Set DEMO_PASSWORD to a unique test-only password of at least 12 characters.');
   const passwordHash = await bcrypt.hash(DEMO_PASSWORD, 10);
 
   // ============================================================

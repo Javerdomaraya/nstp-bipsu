@@ -25,6 +25,9 @@ async function runSeed() {
     throw new Error('DATABASE_URL or DIRECT_URL is required in .env');
   }
 
+  if (!new URL(connectionString).pathname.endsWith('_test') || process.env.NODE_ENV === 'production') {
+    throw new Error('Demo seeding requires a disposable database ending in _test and a non-production environment.');
+  }
   const pool = new Pool({ connectionString });
 
   try {

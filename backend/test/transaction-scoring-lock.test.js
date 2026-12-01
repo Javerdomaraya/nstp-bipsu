@@ -90,6 +90,10 @@ test('submitMyQualifyingExam scores before transaction, passes timeout options, 
         findFirst: async () => null,
         upsert: async ({ create }) => ({ id: create.id, ...create }),
       },
+      user: {
+        findUnique: async () => ({ data: {} }),
+        update: async ({ data }) => data,
+      },
     };
     return cb(tx);
   };

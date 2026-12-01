@@ -1,0 +1,77 @@
+name: Verify NSTP
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      DATABASE_URL: postgresql://build:build@127.0.0.1:1/nstp_build_test
+      DIRECT_URL: postgresql://build:build@127.0.0.1:1/nstp_build_test
+      DATABASE_URL_UNPOOLED: postgresql://build:build@127.0.0.1:1/nstp_build_test
+      VITE_API_BASE_URL: https://api.example.test/api
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Full dependency security audit
+        run: npm audit --audit-level=moderate
+      - name: Frontend checks
+        run: |
+          npm run frontend:typecheck
+          npm run frontend:test
+          npm run frontend:test:regression
+      - name: Backend syntax
+        run: |
+          npm run backend:lint
+          node --check backend/src/middleware/authenticate.js
+          node --check backend/src/middleware/rateLimit.js
+          node --check backend/src/config/cors.js
+          node --check backend/scripts/run-postgres-checks.mjs
+      - name: Production build
+        run: npm run build
+      - name: Install PostgreSQL
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql
+          echo "$(pg_config --bindir)" >> "$GITHUB_PATH"
+      - name: Isolated PostgreSQL tests
+        run: npm run test:postgres --workspace backend
+
+  docker:
+    name: Docker build and smoke tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build backend image
+        run: docker build -f backend/Dockerfile -t nstp-backend:ci .
+      - name: Build frontend image
+        run: docker build -f frontend/Dockerfile --build-arg VITE_API_BASE_URL=https://api.example.test/api -t nstp-frontend:ci .
+      - name: Validate Compose configuration
+        env:
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: synthetic-ci-password
+          POSTGRES_DB: nstp_ci_test
+          JWT_SECRET: synthetic-ci-only-secret-not-for-production
+          ADMIN_EMAIL: admin@example.test
+          ADMIN_PASSWORD: synthetic-ci-admin-password
+          CORS_ORIGIN: https://app.example.test
+          VITE_API_BASE_URL: https://app.example.test/api
+          UPSTASH_REDIS_REST_URL: https://redis.example.test
+          UPSTASH_REDIS_REST_TOKEN: synthetic-ci-token
+          TRUST_PROXY_HOPS: '1'
+        run: docker compose --env-file /dev/null --profile maintenance --profile seed config --quiet
+      - name: Smoke-test isolated containers
+        run: bash .github/scripts/docker-smoke.sh

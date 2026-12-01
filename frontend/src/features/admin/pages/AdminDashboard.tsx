@@ -1,7 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Users, BookOpen, TrendingUp, Award, Search, ClipboardList, TriangleAlert, Siren, Target, Plus, Save, Pencil, Trash2, Mail, BarChart3, GraduationCap, BadgeCheck, X, UserRoundPlus, Eye, EyeOff, FileDown, FileUp, History, ArrowLeft, Bell, Building2, CalendarDays, Check, ChevronDown, Home, Settings, SunMedium, UserCheck, Printer, GripVertical, Menu, UserCog, ShieldCheck, Loader2, KeyRound } from 'lucide-react';
+import { Users, BookOpen, TrendingUp, Award, Search, ClipboardList, TriangleAlert, Siren, Target, Plus, Save, Pencil, Trash2, Mail, BarChart3, GraduationCap, BadgeCheck, X, UserRoundPlus, Eye, FileDown, FileUp, History, ArrowLeft, Bell, Building2, CalendarDays, Check, ChevronDown, Home, Settings, SunMedium, UserCheck, GripVertical, Menu, UserCog, Loader2 } from 'lucide-react';
 import { ResponsiveContainer, PieChart, Pie, Cell, Tooltip, BarChart, CartesianGrid, XAxis, YAxis, Bar, LineChart, Line, Legend } from 'recharts';
 import ComponentAssignment from '../components/ComponentAssignment';
+import AccountSettingsSection from '../components/AccountSettingsSection';
+import CoordinatorManagementView from '../components/CoordinatorManagementView';
 import AssessmentManager from '../../assessments/components/AssessmentManager';
 import ModulesPage from '../../../pages/ModulesPage';
 
@@ -10,34 +12,18 @@ import StudentProfileModal from '../components/StudentProfileModal';
 import AdminGradesView from '../components/AdminGradesView';
 import StudentApprovalTable from '../components/StudentApprovalTable';
 
-import { createEmptyStudent, safeJsonParse, PendingStudentRegistration, NstpStudent, NstpAccount, NstpComponent, NstpRole, BiliranMunicipality, BILIRAN_MUNICIPALITIES, NSTP_COMPONENTS, toNstpComponent, AUDIT_LOG_KEY, type CoordinatorScope } from '../../../data/nstpData';
-import { apiPost, apiPut, apiDel } from '../../../services/apiClient';
+import { createEmptyStudent, safeJsonParse, PendingStudentRegistration, NstpStudent, NstpAccount, NstpComponent, BiliranMunicipality, BILIRAN_MUNICIPALITIES, NSTP_COMPONENTS, toNstpComponent, AUDIT_LOG_KEY } from '../../../data/nstpData';
 import { toast } from 'sonner';
-import { useQueryClient } from '@tanstack/react-query';
-import {
-  useCurrentUser,
-  useUpdateCurrentUser,
-  useStudents,
-  useAccounts,
-  useUpsertAccount,
-  useModules,
-  useAssessments,
-  useTrainingGroups,
-  usePendingRegistrations,
-  usePatchStudent,
-  useUpsertStudent,
-  useDeleteStudent,
-} from '../../../hooks/index';
-import { batchUpsert, patchStudent } from '../../../services/api';
-import { parseStudentCsv, toCsv } from '../../../utils/spreadsheet';
-import { ACCEPTED_COMPONENTS_HINT, validateStudentImportRows } from '../../../utils/studentImport';
-import { createRegistrationApprovalClient, getRegistrationApprovalErrorMessage } from '../services/registrationApproval';
+import { useCurrentUser, useStudents, useAccounts, useUpsertAccount, useModules, useAssessments, useTrainingGroups, usePatchStudent, useUpsertStudent, useDeleteStudent } from '../../../hooks/index';
+import { toCsv } from '../../../utils/spreadsheet';
+import { ACCEPTED_COMPONENTS_HINT } from '../../../utils/studentImport';
+import { importStudentCsv } from '../services/studentCsvImport';
+import { useRegistrationApprovals } from '../hooks/useRegistrationApprovals';
 import {
   activateProfileTemplate, createTemplateBackup, fetchProfileTemplates, parseTemplateBackup,
   publishProfileTemplate, recordProfileExport, saveProfileTemplateDraft, validateProfileConfiguration,
   type ProfileExportConfiguration, type ProfileTemplateVersion,
 } from '../../../services/profileTemplates';
-import { createCoordinator, fetchAdminCoordinators, setCoordinatorStatus, updateCoordinator, type CoordinatorRecord } from '../../../services/staff';
 import { getCurrentAcademicYear, getCurrentSchoolYear, getSchoolYearOptions } from '../../../utils/academicYear';
 
 type AdminAuditEntry = {
@@ -160,10 +146,6 @@ export default function AdminDashboard({ initialView = 'overview', onNavigateApp
   const [filterPresets, setFilterPresets] = useState<StudentFilterPreset[]>([]);
   const [presetName, setPresetName] = useState('');
   const csvInputRef = useRef<HTMLInputElement | null>(null);
-  const registrationApprovalClientRef = useRef(createRegistrationApprovalClient());
-  const [pendingRegistrations, setPendingRegistrations] = useState<PendingStudentRegistration[]>([]);
-  const [approvingRegistrationIds, setApprovingRegistrationIds] = useState<string[]>([]);
-  const [registrationApprovalErrors, setRegistrationApprovalErrors] = useState<Record<string, string>>({});
 
 
   const [trainingGroups, setTrainingGroups] = useState<any[]>([]);
@@ -200,17 +182,15 @@ export default function AdminDashboard({ initialView = 'overview', onNavigateApp
   const [profileTemplateError, setProfileTemplateError] = useState<string | null>(null);
   const [profileTemplateDirty, setProfileTemplateDirty] = useState(false);
 
-  const { data: serverStudents = [], isLoading: studentsLoading, refetch: refetchStudents } = useStudents();
+  const { data: serverStudents = [], isLoading: studentsLoading, isError: studentsFailed, refetch: refetchStudents } = useStudents();
   const { data: serverAccounts = [], isLoading: accountsLoading } = useAccounts();
   const { data: serverModules = [], isLoading: modulesLoading } = useModules();
   const { data: serverAssessments = [], isLoading: assessmentsLoading } = useAssessments();
   const { data: serverTrainingGroups = [] } = useTrainingGroups();
-  const { data: serverPendingRegistrations = [], isLoading: pendingRegistrationsLoading } = usePendingRegistrations();
   const patchStudentMutation = usePatchStudent();
   const upsertStudentMutation = useUpsertStudent();
   const deleteStudentMutation = useDeleteStudent();
   const upsertAccountMutation = useUpsertAccount();
-  const queryClient = useQueryClient();
 
   useEffect(() => {
     if (serverStudents) {
@@ -218,11 +198,6 @@ export default function AdminDashboard({ initialView = 'overview', onNavigateApp
     }
   }, [serverStudents]);
 
-  useEffect(() => {
-    if (serverPendingRegistrations) {
-      setPendingRegistrations(serverPendingRegistrations);
-    }
-  }, [serverPendingRegistrations]);
 
   useEffect(() => {
     if (serverTrainingGroups) {
@@ -287,9 +262,6 @@ export default function AdminDashboard({ initialView = 'overview', onNavigateApp
     setStudents(nextStudents);
   };
 
-  const persistPendingRegistrations = (nextRegistrations: PendingStudentRegistration[]) => {
-    setPendingRegistrations(nextRegistrations);
-  };
 
   const persistAuditLog = (nextLog: AdminAuditEntry[]) => {
     localStorage.setItem(AUDIT_LOG_KEY, JSON.stringify(nextLog));
@@ -307,6 +279,8 @@ export default function AdminDashboard({ initialView = 'overview', onNavigateApp
     const nextLog = [entry, ...auditLog].slice(0, 120);
     persistAuditLog(nextLog);
   };
+
+  const { pendingRegistrations, pendingRegistrationsLoading, pendingRegistrationsFailed, refetchRegistrations, approvingRegistrationIds, registrationApprovalErrors, approveRegistration, rejectRegistration } = useRegistrationApprovals(logAudit, () => setAccountVersion(version => version + 1));
 
   const persistFilterPresets = (nextPresets: StudentFilterPreset[]) => {
     localStorage.setItem(FILTER_PRESETS_KEY, JSON.stringify(nextPresets));
@@ -384,16 +358,7 @@ export default function AdminDashboard({ initialView = 'overview', onNavigateApp
     const file = event.target.files?.[0];
     if (!file) return;
     try {
-      const importedRows = await parseStudentCsv(file);
-
-      // The component decides which coordinator owns a student, so a blank or
-      // unrecognised value is a validation failure and never a guess: an
-      // inferred component would turn bad import data into legitimate scoped
-      // data for whichever coordinator owns that component. The whole batch is
-      // validated before anything is persisted, so a single bad row cannot
-      // leave a half-imported roster behind — see `validateStudentImportRows`,
-      // which returns no rows at all when any row is invalid.
-      const { errors: rowErrors, rows: validatedRows } = validateStudentImportRows(importedRows);
+      const { errors: rowErrors, imported } = await importStudentCsv(file);
 
       if (rowErrors.length > 0) {
         logAudit('Rejected student CSV import', `${rowErrors.length} invalid value(s); nothing was imported. ${rowErrors.join(' ')}`);
@@ -405,91 +370,17 @@ export default function AdminDashboard({ initialView = 'overview', onNavigateApp
         return;
       }
 
-      const importedStudents: NstpStudent[] = validatedRows.map(({ row, index, component, status }) => ({
-        id: row.id || `student-import-${Date.now()}-${index}`,
-        name: row.name,
-        email: row.email,
-        component,
-        progress: row.progress,
-        assessments: row.assessments,
-        status: status ?? (row.progress === 100 ? 'graduated' : row.progress >= 70 ? 'active' : 'pending'),
-        notes: row.notes,
-        updatedAt: new Date().toISOString(),
-      }));
-
-      const merged = [...students];
-      importedStudents.forEach((incoming) => {
-        const existingIndex = merged.findIndex((student) => student.id === incoming.id || student.email.toLowerCase() === incoming.email.toLowerCase());
-        if (existingIndex >= 0) {
-          merged[existingIndex] = { ...merged[existingIndex], ...incoming, updatedAt: new Date().toISOString() };
-        } else {
-          merged.unshift(incoming);
-        }
-      });
-
-      await batchUpsert('students', importedStudents);
       refetchStudents();
-      logAudit('Imported student CSV', `${importedStudents.length} rows processed`);
-      toast.success(`${importedStudents.length} student records imported.`);
+      logAudit('Imported student CSV', `${imported} rows processed`);
+      toast.success(`${imported} student records imported.`);
     } catch (error) {
+      void refetchStudents();
       toast.error(error instanceof Error ? error.message : 'Unable to import the CSV file.');
     } finally {
       event.target.value = '';
     }
   };
 
-  const approveRegistration = async (registration: PendingStudentRegistration) => {
-    if (approvingRegistrationIds.includes(registration.id)) return;
-    setApprovingRegistrationIds((current) => [...current, registration.id]);
-    setRegistrationApprovalErrors((current) => {
-      const next = { ...current };
-      delete next[registration.id];
-      return next;
-    });
-
-    try {
-      await registrationApprovalClientRef.current.approve(registration.id);
-      setPendingRegistrations((current) => current.filter((item) => item.id !== registration.id));
-      logAudit('Approved registration', `${registration.name} (${registration.studentId || registration.email})`);
-      toast.success(`${registration.name}'s registration was approved.`);
-
-      try {
-        await Promise.all([
-          queryClient.invalidateQueries({ queryKey: ['accounts'] }),
-          queryClient.invalidateQueries({ queryKey: ['students'] }),
-          queryClient.invalidateQueries({ queryKey: ['pending-registrations'] }),
-        ]);
-        setAccountVersion((version) => version + 1);
-      } catch {
-        toast.warning('Approval succeeded, but the updated roster could not be refreshed. Reload the page to retrieve the confirmed server data.');
-      }
-    } catch (error) {
-      const message = getRegistrationApprovalErrorMessage(error);
-      setRegistrationApprovalErrors((current) => ({ ...current, [registration.id]: message }));
-      toast.error(message);
-    } finally {
-      setApprovingRegistrationIds((current) => current.filter((id) => id !== registration.id));
-    }
-  };
-
-  const rejectRegistration = async (registrationId: string, reason?: string) => {
-    const registration = pendingRegistrations.find((item) => item.id === registrationId);
-    try {
-      await apiDel(`/nstp/admin/pending-registrations/${registrationId}`, null);
-      persistPendingRegistrations(pendingRegistrations.filter((item) => item.id !== registrationId));
-      if (registration) {
-        logAudit('Rejected registration', `${registration.name} (${registration.email})${reason ? ` - Reason: ${reason}` : ''}`);
-      }
-      toast.success('Registration request rejected.');
-      try {
-        await queryClient.invalidateQueries({ queryKey: ['pending-registrations'] });
-      } catch {
-        // silent fallback
-      }
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Unable to reject registration on server.');
-    }
-  };
 
   const startNewStudent = () => {
     setEditingStudentId('new');
@@ -515,7 +406,7 @@ export default function AdminDashboard({ initialView = 'overview', onNavigateApp
       return;
     }
 
-    const nextStudent = { ...studentForm, progress: Math.max(0, Math.min(100, Number(studentForm.progress) || 0)), assessments: Math.max(0, Number(studentForm.assessments) || 0), updatedAt: new Date().toISOString() };
+    const nextStudent = { ...studentForm, assessments: Math.max(0, Number(studentForm.assessments) || 0), updatedAt: new Date().toISOString() };
 
     try {
       if (editingStudentId === 'new') {
@@ -1245,34 +1136,6 @@ export default function AdminDashboard({ initialView = 'overview', onNavigateApp
     }
   };
 
-  const applyBulkProgressDelta = async (delta: number) => {
-    if (selectedStudentIds.length === 0) return;
-    const nextStudents = students.map((student) => {
-      if (!selectedStudentIds.includes(student.id)) return student;
-      const nextProgress = Math.max(0, Math.min(100, student.progress + delta));
-      const nextStatus: NstpStudent['status'] = nextProgress === 100 ? 'graduated' : nextProgress >= 70 ? 'active' : 'pending';
-      return {
-        ...student,
-        progress: nextProgress,
-        status: nextStatus,
-        updatedAt: new Date().toISOString(),
-      };
-    });
-    setStudents(nextStudents);
-    try {
-      await Promise.all(
-        nextStudents
-          .filter((s) => selectedStudentIds.includes(s.id))
-          .map((s) => patchStudentMutation.mutateAsync({ id: s.id, patch: { progress: s.progress, status: s.status } }))
-      );
-      logAudit('Bulk progress adjustment', `${selectedStudentIds.length} records changed by ${delta}`);
-      toast.success('Progress adjusted.');
-    } catch {
-      toast.error('Failed to adjust progress.');
-      refetchStudents();
-    }
-  };
-
   const exportStudentsCsv = (rows: NstpStudent[]) => {
     const header = ['id', 'studentId', 'surname', 'firstName', 'middleName', 'name', 'email', 'school', 'degreeProgram', 'municipality', 'contactNumber', 'component', 'progress', 'assessments', 'status', 'notes', 'updatedAt'];
     const csvRows = rows.map((row) => [
@@ -1345,13 +1208,6 @@ export default function AdminDashboard({ initialView = 'overview', onNavigateApp
     const json = JSON.stringify(snapshot, null, 2);
     downloadTextFile(`nstp-compliance-snapshot-${new Date().toISOString().slice(0, 10)}.json`, json, 'application/json;charset=utf-8;');
     logAudit('Exported compliance snapshot', `Snapshot generated for ${totalStudents} students`);
-  };
-
-  const bumpProgress = (studentId: string, delta: number) => {
-    const student = students.find((item) => item.id === studentId);
-    if (!student) return;
-    const nextProgress = Math.max(0, Math.min(100, student.progress + delta));
-    updateStudent(studentId, { progress: nextProgress, status: nextProgress === 100 ? 'graduated' : nextProgress >= 70 ? 'active' : 'pending' });
   };
 
   const assignSpotlightComponent = (component: NstpStudent['component']) => {
@@ -1994,6 +1850,8 @@ export default function AdminDashboard({ initialView = 'overview', onNavigateApp
                       onClick={() => setAdminMobileSidebarOpen(true)}
                       className="grid h-9 w-9 sm:h-10 sm:w-10 shrink-0 place-items-center rounded-xl border border-slate-200 bg-white text-slate-700 shadow-sm dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200 lg:hidden"
                       aria-label="Open admin navigation"
+                      aria-controls="portal-navigation"
+                      aria-expanded={adminMobileSidebarOpen}
                     >
                       <Menu className="h-4 w-4 sm:h-5 sm:w-5" />
                     </button>
@@ -2086,7 +1944,7 @@ export default function AdminDashboard({ initialView = 'overview', onNavigateApp
                   ) : (
                     <div>
                       <p className="text-xs font-semibold uppercase tracking-[0.16em] text-blue-700 dark:text-blue-300">Signed in</p>
-                      <p className="mt-2 font-semibold text-slate-950 dark:text-white">Dr. Reynold G. Bustillo</p>
+                      <p className="mt-2 font-semibold text-slate-950 dark:text-white">{adminDisplayName}</p>
                       <button onClick={() => { setProfileOpen(false); setView('settings'); }} className="mt-3 w-full rounded-xl bg-blue-50 p-3 text-left text-sm font-semibold text-blue-700 dark:bg-blue-500/10 dark:text-blue-200">System Settings</button>
                       <button onClick={onLogout} className="mt-2 w-full rounded-xl bg-rose-50 p-3 text-left text-sm font-semibold text-rose-700 dark:bg-rose-500/10 dark:text-rose-200">Logout</button>
                     </div>
@@ -2102,6 +1960,8 @@ export default function AdminDashboard({ initialView = 'overview', onNavigateApp
                     pendingRegistrations={pendingRegistrations}
                     facilitatorAccounts={facilitatorAccounts}
                     isLoading={pendingRegistrationsLoading}
+                    errorMessage={pendingRegistrationsFailed ? 'Student approval records could not be loaded.' : undefined}
+                    onRetry={() => void refetchRegistrations()}
                     approvingRegistrationIds={approvingRegistrationIds}
                     onApprove={approveRegistration}
                     onReject={rejectRegistration}
@@ -2260,7 +2120,7 @@ export default function AdminDashboard({ initialView = 'overview', onNavigateApp
                           )))}
                         </tbody>
                       </table>
-                      {!studentsLoading && filteredStudents.length === 0 && <div className="p-8 text-center text-sm text-slate-500 dark:text-slate-400">No students match the current filters.</div>}
+                      {studentsFailed ? <div role="alert" className="p-8 text-center text-sm">Student roster could not be refreshed. <button className="underline" onClick={() => void refetchStudents()}>Retry</button></div> : !studentsLoading && filteredStudents.length === 0 && <div className="p-8 text-center text-sm text-slate-500 dark:text-slate-400">No students match the current filters.</div>}
                     </div>
                     <div className="flex flex-col gap-3 rounded-2xl border border-slate-200 bg-slate-50 p-3 text-sm text-slate-600 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 sm:flex-row sm:items-center sm:justify-between">
                       <span>Showing {studentPageStart} to {studentPageEnd} of {filteredStudents.length} students</span>
@@ -2299,7 +2159,7 @@ export default function AdminDashboard({ initialView = 'overview', onNavigateApp
                             <label className="space-y-2 text-sm font-medium text-slate-700 dark:text-slate-200"><span>Municipality</span><select value={studentForm.municipality || ''} onChange={(e) => updateForm('municipality', e.target.value)} className="w-full rounded-xl border border-slate-300 bg-white px-4 py-3 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"><option value="">Unassigned</option>{BILIRAN_MUNICIPALITIES.map((municipality) => <option key={municipality} value={municipality}>{municipality}</option>)}</select></label>
                             <label className="space-y-2 text-sm font-medium text-slate-700 dark:text-slate-200"><span>Component</span><select value={studentForm.component ?? ''} onChange={(e) => updateForm('component', toNstpComponent(e.target.value))} className="w-full rounded-xl border border-slate-300 bg-white px-4 py-3 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"><option value="">Not yet assigned</option>{NSTP_COMPONENTS.map((component) => <option key={component} value={component}>{component}</option>)}</select></label>
                             <label className="space-y-2 text-sm font-medium text-slate-700 dark:text-slate-200"><span>Status</span><select value={studentForm.status} onChange={(e) => updateForm('status', e.target.value as NstpStudent['status'])} className="w-full rounded-xl border border-slate-300 bg-white px-4 py-3 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"><option value="active">Active</option><option value="pending">Pending</option><option value="graduated">Graduated</option></select></label>
-                            <label className="space-y-2 text-sm font-medium text-slate-700 dark:text-slate-200"><span>Progress</span><input type="number" min="0" max="100" value={studentForm.progress} onChange={(e) => updateForm('progress', Number(e.target.value))} className="w-full rounded-xl border border-slate-300 bg-white px-4 py-3 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100" /></label>
+                            <label className="space-y-2 text-sm font-medium text-slate-700 dark:text-slate-200"><span>Progress (from completed modules)</span><p className="w-full rounded-xl border border-slate-300 bg-slate-50 px-4 py-3 text-slate-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300">{studentForm.progress}%</p></label>
                             <label className="space-y-2 text-sm font-medium text-slate-700 dark:text-slate-200"><span>Assessments</span><input type="number" min="0" value={studentForm.assessments} onChange={(e) => updateForm('assessments', Number(e.target.value))} className="w-full rounded-xl border border-slate-300 bg-white px-4 py-3 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100" /></label>
                             <label className="space-y-2 text-sm font-medium text-slate-700 dark:text-slate-200 md:col-span-2"><span>Notes</span><textarea value={studentForm.notes || ''} onChange={(e) => updateForm('notes', e.target.value)} rows={3} placeholder="Enter notes (optional)" className="w-full rounded-xl border border-slate-300 bg-white px-4 py-3 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100" /></label>
                           </div>
@@ -3431,11 +3291,9 @@ export default function AdminDashboard({ initialView = 'overview', onNavigateApp
                 <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 dark:border-slate-700 dark:bg-slate-950">
                   <p className="text-xs uppercase tracking-[0.16em] font-semibold text-emerald-700 dark:text-emerald-300">Quick Actions</p>
                   <div className="mt-3 flex flex-wrap gap-2">
-                    <button onClick={() => bumpProgress(spotlightStudent.id, 10)} className="rounded-xl bg-blue-700 px-3 py-2 text-sm font-medium text-white hover:opacity-95">+10% progress</button>
-                    <button onClick={() => bumpProgress(spotlightStudent.id, -10)} className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800">-10% progress</button>
                     <button onClick={() => updateStudent(spotlightStudent.id, { status: 'active' })} className="rounded-xl border border-emerald-300 bg-emerald-50 px-3 py-2 text-sm font-medium text-emerald-700 hover:bg-emerald-100 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-100">Mark active</button>
                     <button onClick={() => updateStudent(spotlightStudent.id, { status: 'pending' })} className="rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-sm font-medium text-amber-700 hover:bg-amber-100 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-100">Mark pending</button>
-                    <button onClick={() => updateStudent(spotlightStudent.id, { status: 'graduated', progress: 100 })} className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800">Graduate</button>
+                    <button onClick={() => updateStudent(spotlightStudent.id, { status: 'graduated' })} className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800">Graduate</button>
                   </div>
                   <div className="mt-3 flex flex-wrap gap-2">
                     <button onClick={() => assignSpotlightComponent('CWTS')} className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800">CWTS</button>
@@ -3715,11 +3573,9 @@ export default function AdminDashboard({ initialView = 'overview', onNavigateApp
                 <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">Bulk actions ({selectedStudentIds.length} selected)</p>
                 <button onClick={toggleSelectAllVisible} className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800">Select visible</button>
                 <button onClick={() => setSelectedStudentIds([])} className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800">Clear</button>
-                <button onClick={() => applyBulkProgressDelta(10)} className="rounded-lg border border-blue-300 bg-blue-50 px-3 py-2 text-sm text-blue-700 hover:bg-blue-100 dark:border-blue-500/30 dark:bg-blue-500/10 dark:text-blue-100 dark:hover:bg-blue-500/20">+10% progress</button>
-                <button onClick={() => applyBulkProgressDelta(-10)} className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800">-10% progress</button>
                 <button onClick={() => applyBulkPatch({ status: 'active' })} className="rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2 text-sm text-emerald-700 hover:bg-emerald-100 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-100 dark:hover:bg-emerald-500/20">Set active</button>
                 <button onClick={() => applyBulkPatch({ status: 'pending' })} className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-700 hover:bg-amber-100 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-100 dark:hover:bg-amber-500/20">Set pending</button>
-                <button onClick={() => applyBulkPatch({ status: 'graduated', progress: 100 })} className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800">Set graduated</button>
+                <button onClick={() => applyBulkPatch({ status: 'graduated' })} className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800">Set graduated</button>
                 <select value={bulkComponent} onChange={(e) => setBulkComponent(toNstpComponent(e.target.value) ?? bulkComponent)} className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100">
                   <option value="CWTS">CWTS</option>
                   <option value="CWTS (Coast Guard)">CWTS (Coast Guard)</option>
@@ -3758,7 +3614,7 @@ export default function AdminDashboard({ initialView = 'overview', onNavigateApp
                 <div className="flex items-start justify-between gap-3 mb-4">
                   <div>
                     <h4 className="text-lg font-bold text-slate-900 dark:text-slate-100">{editingStudentId === 'new' ? 'Create Student' : 'Edit Student'}</h4>
-                    <p className="text-sm text-slate-600 dark:text-slate-300">Admin can adjust identity, component, progress, and status directly.</p>
+                    <p className="text-sm text-slate-600 dark:text-slate-300">Admin can adjust identity, component, and status directly. Progress is derived from completed modules.</p>
                   </div>
                   <button onClick={cancelStudentEdit} className="inline-flex items-center gap-2 rounded-xl border border-slate-300 px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800">
                     <X className="w-4 h-4" />
@@ -3822,8 +3678,8 @@ export default function AdminDashboard({ initialView = 'overview', onNavigateApp
                     </select>
                   </label>
                   <label className="space-y-2 text-sm font-medium text-slate-700 dark:text-slate-200">
-                    <span>Progress</span>
-                    <input type="number" min="0" max="100" value={studentForm.progress} onChange={(e) => updateForm('progress', Number(e.target.value))} className="w-full rounded-xl border border-slate-300 bg-white px-4 py-3 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100" />
+                    <span>Progress (from completed modules)</span>
+                    <p className="w-full rounded-xl border border-slate-300 bg-slate-50 px-4 py-3 text-slate-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300">{studentForm.progress}%</p>
                   </label>
                   <label className="space-y-2 text-sm font-medium text-slate-700 dark:text-slate-200">
                     <span>Assessments Completed</span>
@@ -4168,404 +4024,5 @@ export default function AdminDashboard({ initialView = 'overview', onNavigateApp
         </div>
       </div>
     </div>
-  );
-}
-
-function AccountSettingsSection({ profile, onProfileUpdated }: { profile: Record<string, any> | null; onProfileUpdated: () => void }) {
-  const [name, setName] = useState(profile?.name || '');
-  const [title, setTitle] = useState(profile?.data?.title || '');
-  const [subtitle, setSubtitle] = useState(profile?.data?.subtitle || '');
-  const [contactNumber, setContactNumber] = useState(profile?.data?.contactNumber || '');
-  const [currentPassword, setCurrentPassword] = useState('');
-  const [newPassword, setNewPassword] = useState('');
-  const [confirmPassword, setConfirmPassword] = useState('');
-  const [saving, setSaving] = useState(false);
-  const [changingPassword, setChangingPassword] = useState(false);
-  const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
-
-  useEffect(() => {
-    if (profile) {
-      setName(profile.name || '');
-      setTitle(profile.data?.title || '');
-      setSubtitle(profile.data?.subtitle || '');
-      setContactNumber(profile.data?.contactNumber || '');
-    }
-  }, [profile]);
-
-  const handleSaveProfile = async () => {
-    setSaving(true);
-    setMessage(null);
-    try {
-      const result = await apiPut('/auth/me', {
-        name,
-        data: { title, subtitle, contactNumber },
-      }, null);
-      if (result) {
-        setMessage({ type: 'success', text: 'Profile updated successfully.' });
-        onProfileUpdated();
-      } else {
-        setMessage({ type: 'error', text: 'Failed to update profile.' });
-      }
-    } catch {
-      setMessage({ type: 'error', text: 'Failed to update profile.' });
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const handleChangePassword = async () => {
-    if (newPassword !== confirmPassword) {
-      setMessage({ type: 'error', text: 'Passwords do not match.' });
-      return;
-    }
-    if (newPassword.length < 6) {
-      setMessage({ type: 'error', text: 'Password must be at least 6 characters.' });
-      return;
-    }
-    setChangingPassword(true);
-    setMessage(null);
-    try {
-      const result = await apiPut('/auth/me', { password: newPassword }, null);
-      if (result) {
-        setMessage({ type: 'success', text: 'Password changed successfully.' });
-        setCurrentPassword('');
-        setNewPassword('');
-        setConfirmPassword('');
-      } else {
-        setMessage({ type: 'error', text: 'Failed to change password.' });
-      }
-    } catch {
-      setMessage({ type: 'error', text: 'Failed to change password.' });
-    } finally {
-      setChangingPassword(false);
-    }
-  };
-
-  return (
-    <section className="space-y-5 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-950">
-      <div className="overflow-hidden rounded-3xl bg-gradient-to-r from-blue-700 via-blue-600 to-cyan-500 p-6 text-white shadow-lg shadow-blue-900/20">
-        <div className="flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-[0.24em] text-blue-100">Administration</p>
-            <h2 className="mt-2 text-3xl font-semibold tracking-tight">Account Settings</h2>
-            <p className="mt-2 max-w-2xl text-sm text-blue-50">Manage your profile information and password.</p>
-          </div>
-          <div className="grid h-16 w-16 place-items-center rounded-2xl bg-white/15 backdrop-blur">
-            <ShieldCheck className="h-8 w-8" />
-          </div>
-        </div>
-      </div>
-
-      {message && (
-        <div className={`rounded-xl border p-4 text-sm ${message.type === 'success' ? 'border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-900/20 dark:text-emerald-300' : 'border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-800 dark:bg-rose-900/20 dark:text-rose-300'}`}>
-          {message.text}
-        </div>
-      )}
-
-      <div className="grid gap-6 lg:grid-cols-2">
-        <div className="space-y-4 rounded-2xl border border-slate-200 bg-slate-50/50 p-5 dark:border-slate-700 dark:bg-slate-900/50">
-          <h3 className="flex items-center gap-2 text-lg font-semibold text-slate-900 dark:text-slate-100">
-            <UserCog className="h-5 w-5 text-blue-600" />
-            Profile Information
-          </h3>
-
-          <label className="space-y-1.5 text-sm font-medium text-slate-700 dark:text-slate-200">
-            <span>Display Name</span>
-            <input value={name} onChange={(e) => setName(e.target.value)} className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100" />
-          </label>
-
-          <label className="space-y-1.5 text-sm font-medium text-slate-700 dark:text-slate-200">
-            <span>Email</span>
-            <input value={profile?.email || ''} disabled className="w-full rounded-xl border border-slate-200 bg-slate-100 px-3 py-2.5 text-slate-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400" />
-            <p className="text-xs text-slate-400">Email cannot be changed.</p>
-          </label>
-
-          <label className="space-y-1.5 text-sm font-medium text-slate-700 dark:text-slate-200">
-            <span>Title (shown in sidebar)</span>
-            <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="NSTP Director" className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100" />
-          </label>
-
-          <label className="space-y-1.5 text-sm font-medium text-slate-700 dark:text-slate-200">
-            <span>Subtitle (shown in sidebar)</span>
-            <input value={subtitle} onChange={(e) => setSubtitle(e.target.value)} placeholder="Office of the National Service Training Program" className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100" />
-          </label>
-
-          <label className="space-y-1.5 text-sm font-medium text-slate-700 dark:text-slate-200">
-            <span>Contact Number</span>
-            <input value={contactNumber} onChange={(e) => setContactNumber(e.target.value)} placeholder="09xxxxxxxxx" className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100" />
-          </label>
-
-          <div className="flex gap-3 pt-2">
-            <button onClick={handleSaveProfile} disabled={saving} className="inline-flex items-center gap-2 rounded-xl bg-blue-700 px-5 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-blue-800 disabled:opacity-60">
-              {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
-              {saving ? 'Saving...' : 'Save Profile'}
-            </button>
-          </div>
-        </div>
-
-        <div className="space-y-4 rounded-2xl border border-slate-200 bg-slate-50/50 p-5 dark:border-slate-700 dark:bg-slate-900/50">
-          <h3 className="flex items-center gap-2 text-lg font-semibold text-slate-900 dark:text-slate-100">
-            <ShieldCheck className="h-5 w-5 text-blue-600" />
-            Change Password
-          </h3>
-
-          <label className="space-y-1.5 text-sm font-medium text-slate-700 dark:text-slate-200">
-            <span>Current Password</span>
-            <input type="password" value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)} className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100" />
-          </label>
-
-          <label className="space-y-1.5 text-sm font-medium text-slate-700 dark:text-slate-200">
-            <span>New Password</span>
-            <input type="password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100" />
-          </label>
-
-          <label className="space-y-1.5 text-sm font-medium text-slate-700 dark:text-slate-200">
-            <span>Confirm New Password</span>
-            <input type="password" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100" />
-          </label>
-
-          <div className="flex gap-3 pt-2">
-            <button onClick={handleChangePassword} disabled={changingPassword || !currentPassword || !newPassword || !confirmPassword} className="inline-flex items-center gap-2 rounded-xl bg-blue-700 px-5 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-blue-800 disabled:opacity-60">
-              {changingPassword ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}
-              {changingPassword ? 'Changing...' : 'Update Password'}
-            </button>
-          </div>
-        </div>
-      </div>
-
-      <div className="rounded-xl border border-slate-200 bg-slate-50/50 p-4 dark:border-slate-700 dark:bg-slate-900/50">
-        <h4 className="mb-2 text-sm font-semibold text-slate-700 dark:text-slate-200">Preview</h4>
-        <div className="flex items-center gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 dark:border-slate-700 dark:bg-slate-950">
-          <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-blue-700 text-sm font-semibold text-white">
-            {name.split(' ').map((w: string) => w[0]).join('').slice(0, 2).toUpperCase()}
-          </span>
-          <div className="min-w-0">
-            <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">{title || name || 'Your Title'}</p>
-            <p className="text-xs text-slate-500 dark:text-slate-400">{subtitle || 'Your Role'}</p>
-          </div>
-        </div>
-      </div>
-    </section>
-  );
-}
-
-function CoordinatorManagementView({ admin, coordinators, onRefresh }: { admin: NstpAccount; coordinators: NstpAccount[]; onRefresh: () => void }) {
-  const [editorOpen, setEditorOpen] = useState(false);
-  const [editingCoord, setEditingCoord] = useState<NstpAccount | null>(null);
-  const [showPassword, setShowPassword] = useState(false);
-  const [saveError, setSaveError] = useState<string | null>(null);
-  const [managedCoordinators, setManagedCoordinators] = useState<CoordinatorRecord[]>([]);
-  const [coordinatorSearch, setCoordinatorSearch] = useState('');
-  const [coordinatorLoading, setCoordinatorLoading] = useState(true);
-  const [coordinatorSaving, setCoordinatorSaving] = useState(false);
-
-  const refreshCoordinators = async () => {
-    setCoordinatorLoading(true);
-    try {
-      const result = await fetchAdminCoordinators({ search: coordinatorSearch || undefined, pageSize: 100 });
-      setManagedCoordinators(result.items);
-      setSaveError(null);
-      onRefresh();
-    } catch (error) {
-      setSaveError(error instanceof Error ? error.message : 'Unable to load coordinators.');
-    } finally {
-      setCoordinatorLoading(false);
-    }
-  };
-
-  useEffect(() => { void refreshCoordinators(); }, [coordinatorSearch]);
-
-  const openNew = () => {
-    setEditingCoord({
-      id: 'new-coordinator',
-      name: '', email: '', password: '', role: 'coordinator',
-      employeeNumber: `COORD-${Math.random().toString(36).slice(2, 8).toUpperCase()}`,
-      contactNumber: '',
-      title: '',
-    } as NstpAccount);
-    setEditorOpen(true);
-  };
-
-  const openEdit = (c: CoordinatorRecord) => {
-    setEditingCoord({
-      id: c.id, name: c.name, email: c.email, password: '', role: 'coordinator',
-      employeeNumber: c.employeeNumber, contactNumber: c.contactNumber, title: c.title,
-      coordinatorScope: c.scope, accountStatus: c.status,
-    });
-    setEditorOpen(true);
-  };
-
-  const handleSave = async () => {
-    if (!editingCoord) return;
-    setSaveError(null);
-    if (!editingCoord.name.trim() || !editingCoord.email.trim() || !editingCoord.employeeNumber?.trim() || !editingCoord.coordinatorScope) {
-      setSaveError('Name, email, employee number, and coordinator program are required.');
-      return;
-    }
-    const creating = editingCoord.id === 'new-coordinator';
-    if (creating && editingCoord.password.length < 8) {
-      setSaveError('Enter a provisioning password of at least 8 characters.');
-      return;
-    }
-    setCoordinatorSaving(true);
-    try {
-      const payload = {
-        name: editingCoord.name.trim(), email: editingCoord.email.trim().toLowerCase(),
-        employeeNumber: editingCoord.employeeNumber.trim(), title: editingCoord.title?.trim() || '',
-        contactNumber: editingCoord.contactNumber?.trim() || '', scope: editingCoord.coordinatorScope,
-        ...(editingCoord.password ? { password: editingCoord.password } : {}),
-      };
-      if (creating) await createCoordinator(payload as typeof payload & { password: string });
-      else await updateCoordinator(editingCoord.id, payload);
-      toast.success(creating ? 'Coordinator created successfully.' : 'Coordinator updated successfully.');
-      setEditorOpen(false);
-      setEditingCoord(null);
-      await refreshCoordinators();
-    } catch (e: any) {
-      const msg = e?.response?.data?.error || e?.message || 'Failed to create account on server.';
-      setSaveError(msg);
-    } finally {
-      setCoordinatorSaving(false);
-    }
-  };
-
-  const handleStatusChange = async (coordinator: CoordinatorRecord) => {
-    const nextStatus = coordinator.status === 'ACTIVE' ? 'SUSPENDED' : 'ACTIVE';
-    if (!window.confirm(`${nextStatus === 'SUSPENDED' ? 'Suspend' : 'Reactivate'} ${coordinator.name}?`)) return;
-    try {
-      await setCoordinatorStatus(coordinator.id, nextStatus);
-      toast.success(`Coordinator ${nextStatus === 'ACTIVE' ? 'reactivated' : 'suspended'}.`);
-      await refreshCoordinators();
-    } catch (error) {
-      setSaveError(error instanceof Error ? error.message : 'Unable to update coordinator status.');
-    }
-  };
-
-  return (
-    <section className="space-y-5">
-      <div className="flex flex-col gap-4 border-b border-slate-200 pb-4 dark:border-slate-800 lg:flex-row lg:items-end lg:justify-between">
-        <div>
-          <p className="text-xs font-semibold uppercase tracking-[0.2em] text-blue-700 dark:text-blue-300">Coordinator Module</p>
-          <h2 className="text-3xl font-semibold tracking-tight text-slate-950 dark:text-white">Coordinator Management</h2>
-          <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">Create and manage coordinator accounts. Assign each coordinator an NSTP component.</p>
-        </div>
-        <button onClick={openNew} className="inline-flex items-center gap-2 rounded-xl bg-blue-700 px-4 py-3 text-sm font-semibold text-white hover:bg-blue-800">
-          <Plus className="h-4 w-4" /> New Coordinator
-        </button>
-      </div>
-
-      <div className="relative max-w-xl">
-        <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-        <input value={coordinatorSearch} onChange={(event) => setCoordinatorSearch(event.target.value)} placeholder="Search coordinators…" aria-label="Search coordinators" className="w-full rounded-xl border border-slate-300 bg-white py-3 pl-10 pr-4 text-sm dark:border-slate-700 dark:bg-slate-950" />
-      </div>
-
-      <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-950">
-        <table className="w-full min-w-[700px] text-sm">
-          <thead className="bg-slate-50 text-left text-xs uppercase tracking-[0.08em] text-slate-500 dark:bg-slate-900 dark:text-slate-400">
-            <tr>
-              <th className="px-4 py-3">Coordinator</th>
-              <th className="px-4 py-3">Email</th>
-              <th className="px-4 py-3">Program</th>
-              <th className="px-4 py-3">Status</th>
-              <th className="px-4 py-3">Actions</th>
-            </tr>
-          </thead>
-          <tbody>
-            {managedCoordinators.map((c) => (
-              <tr key={c.id} className="border-t border-slate-100 hover:bg-blue-50/60 dark:border-slate-800 dark:hover:bg-slate-900">
-                <td className="px-4 py-3">
-                  <div className="flex items-center gap-3">
-                    <span className="grid h-10 w-10 place-items-center rounded-full bg-amber-50 text-xs font-semibold text-amber-700 dark:bg-amber-500/10 dark:text-amber-200">
-                      {c.name.split(' ').map((w) => w[0]).join('').slice(0, 2).toUpperCase()}
-                    </span>
-                    <span className="font-semibold text-slate-900 dark:text-white">{c.name}</span>
-                  </div>
-                </td>
-                <td className="px-4 py-3 text-slate-600 dark:text-slate-300">{c.email}</td>
-                <td className="px-4 py-3">
-                  <span className="rounded-full bg-blue-50 px-2.5 py-1 text-xs font-semibold text-blue-700 dark:bg-blue-500/10 dark:text-blue-200">{c.scope}</span>
-                </td>
-                <td className="px-4 py-3"><span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${c.status === 'ACTIVE' ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-600'}`}>{c.status === 'ACTIVE' ? 'Active' : 'Suspended'}</span></td>
-                <td className="px-4 py-3">
-                  <div className="flex gap-2">
-                    <button onClick={() => openEdit(c)} className="grid h-9 w-9 place-items-center rounded-xl border border-slate-200 text-slate-700 hover:bg-blue-50 dark:border-slate-700 dark:text-slate-100"><Pencil className="h-4 w-4" /></button>
-                    <button title={c.status === 'ACTIVE' ? 'Suspend coordinator' : 'Reactivate coordinator'} onClick={() => handleStatusChange(c)} className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200">{c.status === 'ACTIVE' ? 'Suspend' : 'Reactivate'}</button>
-                  </div>
-                </td>
-              </tr>
-            ))}
-            {!coordinatorLoading && managedCoordinators.length === 0 && <tr><td colSpan={5} className="px-4 py-8 text-center text-sm text-slate-500">No coordinators found.</td></tr>}
-            {coordinatorLoading && <tr><td colSpan={5} className="px-4 py-8 text-center text-sm text-slate-500">Loading coordinators…</td></tr>}
-          </tbody>
-        </table>
-      </div>
-
-      {editorOpen && editingCoord && (
-        <div className="fixed inset-0 z-50 grid items-start justify-center overflow-y-auto bg-slate-950/50 px-4 pb-10 pt-10 md:pt-16">
-          <div className="w-full max-w-2xl rounded-3xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-slate-800 dark:bg-slate-950">
-            <div className="mb-5 flex items-start justify-between gap-3">
-              <div>
-                <p className="text-xs font-semibold uppercase tracking-[0.18em] text-blue-700 dark:text-blue-300">{editingCoord.id === 'new-coordinator' ? 'Create' : 'Edit'} Coordinator</p>
-                <h3 className="text-xl font-semibold text-slate-950 dark:text-white">Coordinator Details</h3>
-                <p className="text-sm text-slate-500 dark:text-slate-400">Set up login credentials and assign an NSTP component.</p>
-              </div>
-              <button onClick={() => { setEditorOpen(false); setEditingCoord(null); }} className="grid h-10 w-10 place-items-center rounded-full border border-slate-200 text-slate-500 hover:bg-slate-50 dark:border-slate-800 dark:text-slate-300"><X className="h-4 w-4" /></button>
-            </div>
-            <div className="grid gap-5 md:grid-cols-2">
-              <label className="block space-y-1.5">
-                <span className="text-sm font-bold text-slate-700 dark:text-slate-200">Name</span>
-                <input value={editingCoord.name} onChange={(e) => setEditingCoord({ ...editingCoord, name: e.target.value })} placeholder="Enter coordinator name" className="w-full rounded-xl border border-blue-200 px-4 py-3 text-sm focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100" />
-              </label>
-              <label className="block space-y-1.5">
-                <span className="text-sm font-bold text-slate-700 dark:text-slate-200">Title</span>
-                <input value={editingCoord.title || ''} onChange={(e) => setEditingCoord({ ...editingCoord, title: e.target.value })} placeholder="e.g. NSTP Coordinator" className="w-full rounded-xl border border-blue-200 px-4 py-3 text-sm focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100" />
-              </label>
-              <label className="block space-y-1.5">
-                <span className="text-sm font-bold text-slate-700 dark:text-slate-200">Email</span>
-                <div className="relative">
-                  <Mail className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-                  <input value={editingCoord.email} onChange={(e) => setEditingCoord({ ...editingCoord, email: e.target.value })} placeholder="coordinator@bipsu.edu.ph" className="w-full rounded-xl border border-blue-200 px-4 py-3 pl-9 text-sm focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100" />
-                </div>
-              </label>
-              <label className="block space-y-1.5">
-                <span className="text-sm font-bold text-slate-700 dark:text-slate-200">Employee Number</span>
-                <div className="relative">
-                  <Building2 className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-                  <input value={editingCoord.employeeNumber || ''} onChange={(e) => setEditingCoord({ ...editingCoord, employeeNumber: e.target.value })} placeholder="COORD-001" className="w-full rounded-xl border border-blue-200 px-4 py-3 pl-9 text-sm focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100" />
-                </div>
-              </label>
-              <label className="block space-y-1.5">
-                <span className="text-sm font-bold text-slate-700 dark:text-slate-200">{editingCoord.id === 'new-coordinator' ? 'Provisioning Password' : 'New Password (optional)'}</span>
-                <div className="relative">
-                  <KeyRound className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-                  <input type={showPassword ? 'text' : 'password'} value={editingCoord.password} onChange={(e) => setEditingCoord({ ...editingCoord, password: e.target.value })} placeholder={editingCoord.id === 'new-coordinator' ? 'At least 8 characters' : 'Leave blank to keep current password'} className="w-full rounded-xl border border-blue-200 px-4 py-3 pl-9 pr-12 text-sm focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100" />
-                  <button type="button" onClick={() => setShowPassword((p) => !p)} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200" tabIndex={-1}>
-                    {showPassword ? <EyeOff className="h-5 w-5" /> : <Eye className="h-5 w-5" />}
-                  </button>
-                </div>
-              </label>
-              <label className="block space-y-1.5">
-                <span className="text-sm font-bold text-slate-700 dark:text-slate-200">Contact Number</span>
-                <input value={editingCoord.contactNumber || ''} onChange={(e) => setEditingCoord({ ...editingCoord, contactNumber: e.target.value })} placeholder="09xxxxxxxxx" className="w-full rounded-xl border border-blue-200 px-4 py-3 text-sm focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100" />
-              </label>
-              <label className="block space-y-1.5">
-                <span className="text-sm font-bold text-slate-700 dark:text-slate-200">Coordinator Program</span>
-                <select value={editingCoord.coordinatorScope || ''} onChange={(e) => setEditingCoord({ ...editingCoord, coordinatorScope: e.target.value as CoordinatorScope })} className="w-full rounded-xl border border-blue-200 px-4 py-3 text-sm focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100">
-                  <option value="" disabled>Select a coordinator program</option>
-                  <option value="CWTS">CWTS — manages CWTS and CWTS Coast Guard</option>
-                  <option value="MTS">MTS — manages MTS Army and MTS Navy</option>
-                  <option value="LTS">LTS — manages LTS</option>
-                </select>
-              </label>
-            </div>
-            {saveError && <p className="text-sm text-amber-600 dark:text-amber-400">{saveError}</p>}
-            <div className="mt-6 flex justify-end gap-3">
-              <button onClick={() => { setEditorOpen(false); setEditingCoord(null); }} className="rounded-xl border border-slate-300 px-5 py-3 font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200">Cancel</button>
-              <button disabled={coordinatorSaving} onClick={handleSave} className="inline-flex items-center gap-2 rounded-xl bg-blue-700 px-5 py-3 font-semibold text-white hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-60"><Save className="h-4 w-4" /> {coordinatorSaving ? 'Saving…' : 'Save Coordinator'}</button>
-            </div>
-          </div>
-        </div>
-      )}
-    </section>
   );
 }

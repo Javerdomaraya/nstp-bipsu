@@ -750,6 +750,9 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .nstp-keyboard-sidebar, .nstp-keyboard-sidebar *, .nstp-mobile-drawer, .nstp-mobile-drawer * {
+    transition: none !important;
+  }
   .animate-shimmer::after {
     animation: none !important;
     display: none !important;
@@ -757,6 +760,16 @@
   .animate-pulse {
     animation: none !important;
   }
+}
+
+.nstp-mobile-drawer:not([open]) { display: none; }
+:where(button, a, input, select, textarea, [tabindex="0"]):focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: 3px;
+}
+.dark :where(button, a, input, select, textarea, [tabindex="0"]):focus-visible,
+.nstp-keyboard-sidebar :focus-visible, .nstp-mobile-drawer :focus-visible {
+  outline-color: #93c5fd;
 }
 
 /* Broad enhancement for existing card patterns across the app without rewriting each component */

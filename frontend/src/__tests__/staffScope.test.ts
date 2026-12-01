@@ -19,7 +19,7 @@ describe('coordinator program scope', () => {
   });
 
   it('limits coordinator creation to CWTS, MTS, and LTS program choices', async () => {
-    const dashboard = await readFile(new URL('../features/admin/pages/AdminDashboard.tsx', import.meta.url), 'utf8');
+    const dashboard = await readFile(new URL('../features/admin/components/CoordinatorManagementView.tsx', import.meta.url), 'utf8');
     expect(dashboard).toContain('<option value="CWTS">CWTS — manages CWTS and CWTS Coast Guard</option>');
     expect(dashboard).toContain('<option value="MTS">MTS — manages MTS Army and MTS Navy</option>');
     expect(dashboard).toContain('<option value="LTS">LTS — manages LTS</option>');

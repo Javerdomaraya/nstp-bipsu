@@ -23,9 +23,6 @@ backend/
 |   |-- config/
 |   |   |-- cors.js
 |   |   `-- env.js
-|   |-- data/
-|   |   `-- mock/
-|   |       `-- mockDb.js
 |   |-- db/
 |   |   `-- prisma.js
 |   |-- middleware/
@@ -67,6 +64,18 @@ module-name/
 
 Routes define endpoints, controllers handle HTTP request/response behavior, and services contain business logic plus Prisma/database access.
 
+The NSTP module also separates academic module and assessment services,
+student placement, qualifying exam controllers, and shared database/error
+helpers. Existing NSTP controller and service exports remain compatible with
+the route layer and tests.
+
+For full isolated PostgreSQL verification, install PostgreSQL locally and put
+its binaries on PATH (or set POSTGRES_BIN to its bin directory). From the root,
+run `npm run test:postgres --workspace backend`. The runner creates a temporary
+loopback-only cluster, applies migrations, uses separate test databases for
+real integration test files, and removes the cluster after shutting it down.
+It never uses the configured production database URL.
+
 ## Environment Variables
 
 Create `backend/.env` from `backend/.env.example`.
@@ -104,8 +113,8 @@ npm run prisma:studio
 
 ## Core Routes
 
-- `GET /health`
-- `GET /api/db-test`
+- `GET /health` — readiness of PostgreSQL and required rate-limit storage; returns 503 if unavailable.
+- `GET /live` — process liveness (does not depend on external services).
 - `GET /api/auth/status`
 - `GET /api/students`
 - `GET /api/modules`

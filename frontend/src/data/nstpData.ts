@@ -402,7 +402,7 @@ export async function syncCollectionFromApi(localKey: string, query = ''): Promi
   if (!collection) return;
   try {
   if (collection === 'accounts') {
-    const apiAccounts = await apiGet<any[]>(`/nstp/admin/accounts${query}`, []);
+    const apiAccounts = await apiGet<any[]>(`/nstp/admin/accounts${query}`);
     if (apiAccounts.length > 0) {
       const mapped: NstpAccount[] = apiAccounts.map((a: any) => {
         const d = (a.data || {}) as Record<string, unknown>;
@@ -459,7 +459,7 @@ export async function syncCollectionFromApi(localKey: string, query = ''): Promi
     return;
   }
   if (collection === 'students') {
-    const apiStudents = await apiGet<any[]>('/nstp/admin/students', []);
+    const apiStudents = await apiGet<any[]>('/nstp/admin/students');
     if (apiStudents.length > 0) {
       const mapped: NstpStudent[] = apiStudents.map((bs: any) => {
         const userData = bs.user || {};
@@ -490,6 +490,11 @@ export async function syncCollectionFromApi(localKey: string, query = ''): Promi
           // fabricated 'Naval' would hand every unplaced student to the Naval
           // facilitator. An empty value matches no facilitator.
           municipality: typeof data.municipality === 'string' ? (data.municipality as BiliranMunicipality) : undefined,
+          // Read from the response, not `user.data`: the API resolves the
+          // facilitator from the student's section instructor, while `user.data`
+          // only carries a copy that the seed happens to write.
+          facilitatorName: (bs.facilitatorName as string) || '',
+          assignedMunicipality: (bs.assignedMunicipality as string) || undefined,
           programSection: (data.degreeProgram as string) || '',
           progress: 0, assessments: 0, status: 'pending' as const,
           notes: 'Imported from server.', updatedAt: new Date().toISOString(),

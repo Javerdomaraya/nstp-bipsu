@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
 import {
   AlertCircle,
   ArrowRight,
@@ -63,75 +63,6 @@ import { fetchProvinces, fetchMunicipalities, type Province, type Municipality }
 import BarangaySearch from '../components/BarangaySearch';
 import { getBuiltInProvinces, getBuiltInMunicipalities } from '../../../data/addressData';
 
-export const SEEDED_PASSWORD = 'Password123!';
-
-export const COORDINATOR_ACCOUNTS = [
-  {
-    scope: 'CWTS',
-    label: 'CWTS',
-    identifier: 'coord.cwts@bipsu.edu.ph',
-    password: SEEDED_PASSWORD,
-    name: 'Prof. Maria Santos',
-    title: 'CWTS Component Coordinator',
-    badge: 'Track Overseer (CWTS)',
-    features: ['Manages CWTS & CWTS Coast Guard components across Biliran municipalities'],
-  },
-  {
-    scope: 'LTS',
-    label: 'LTS',
-    identifier: 'coord.lts@bipsu.edu.ph',
-    password: SEEDED_PASSWORD,
-    name: 'Prof. Elena Rivera',
-    title: 'LTS Component Coordinator',
-    badge: 'Track Overseer (LTS)',
-    features: ['Manages LTS Literacy Training Service for Biliran school communities'],
-  },
-  {
-    scope: 'MTS',
-    label: 'MTS / ROTC',
-    identifier: 'coord.mts@bipsu.edu.ph',
-    password: SEEDED_PASSWORD,
-    name: 'Maj. Roberto Garcia',
-    title: 'MTS / ROTC Component Coordinator',
-    badge: 'Track Overseer (MTS/ROTC)',
-    features: ['Manages MTS Army and MTS Navy tactical defense preparation units'],
-  },
-] as const;
-
-export const SEEDED_CREDENTIALS = {
-  admin: {
-    identifier: 'admin@bipsu.edu.ph',
-    password: SEEDED_PASSWORD,
-    title: 'NSTP Director & Dean',
-    badge: 'Institutional Governor',
-    name: 'Dr. Reynold G. Bustillo',
-    features: ['Institutional KPIs & Biliran Municipality Overview'],
-  },
-  coordinator: {
-    identifier: 'coord.cwts@bipsu.edu.ph',
-    password: SEEDED_PASSWORD,
-    title: 'CWTS Component Coordinator',
-    badge: 'Track Overseer (CWTS)',
-    name: 'Prof. Maria Santos',
-    features: ['Component KPIs & Student Distribution donut with accessible legend'],
-  },
-  facilitator: {
-    identifier: 'facilitator.naval@bipsu.edu.ph',
-    password: SEEDED_PASSWORD,
-    title: 'NSTP Senior Field Facilitator',
-    badge: 'Field Instructor (Naval & Almeria)',
-    name: 'Engr. Juan Dela Cruz',
-    features: ['Cohort KPIs: Total Students, Sessions Held, Attendance Today %, Cohort Progress %'],
-  },
-  student: {
-    identifier: 'student.naval1@bipsu.edu.ph',
-    password: SEEDED_PASSWORD,
-    title: 'BS in Computer Science (CWTS)',
-    badge: 'Enrolled Learner',
-    name: 'Javer Domaraya',
-    features: ['Enrolled track status, Module hours progress, and 1-tap shortcuts'],
-  },
-} as const;
 
 type LoginMode = 'login' | 'register';
 type PublicView = 'home' | 'nstp' | 'school' | 'portal' | 'feature' | 'preview';
@@ -316,6 +247,7 @@ export default function LoginPage({ onLogin }: { onLogin: (user: AuthenticatedUs
   const [publicView, setPublicView] = useState<PublicView>('home');
   const [mode, setMode] = useState<LoginMode>('login');
   const [showAuth, setShowAuth] = useState(false);
+  const authDialogRef = useRef<HTMLDialogElement>(null);
   const [loginRole, setLoginRole] = useState<'student' | 'facilitator' | 'coordinator' | 'admin'>('student');
   const [surname, setSurname] = useState('');
   const [firstName, setFirstName] = useState('');
@@ -357,7 +289,6 @@ export default function LoginPage({ onLogin }: { onLogin: (user: AuthenticatedUs
     if (typeof window === 'undefined') return 'light';
     return localStorage.getItem('nstp-theme') === 'dark' ? 'dark' : 'light';
   });
-  const [selectedCoordPillar, setSelectedCoordPillar] = useState<'CWTS' | 'LTS' | 'MTS'>('CWTS');
   const baseSchoolPrograms = BIPSU_PROGRAMS.find((item) => item.school === school)?.programs || [];
   const selectedSchoolPrograms = school ? [...baseSchoolPrograms, 'Other (Please specify)'] : [];
 
@@ -387,12 +318,22 @@ export default function LoginPage({ onLogin }: { onLogin: (user: AuthenticatedUs
   }, [publicView]);
 
   useEffect(() => {
+    const dialog = authDialogRef.current;
+    if (!showAuth || !dialog) return;
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    dialog.showModal();
+    return () => {
+      if (dialog.open) dialog.close();
+      if (opener?.isConnected) opener.focus();
+    };
+  }, [showAuth]);
+
+  useEffect(() => {
     if (!showAuth && !mobileMenuOpen) return;
     const originalOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        if (showAuth) setShowAuth(false);
         if (mobileMenuOpen) setMobileMenuOpen(false);
       }
     };
@@ -475,15 +416,13 @@ export default function LoginPage({ onLogin }: { onLogin: (user: AuthenticatedUs
       // Real HTTP request to POST /auth/login
       let apiResult = await apiPost<{ success: boolean; data: { user: Record<string, any> } } | null>(
         '/auth/login',
-        { identifier: loginIdentifier, password: loginPass },
-        null
+        { identifier: loginIdentifier, password: loginPass }
       );
       if (apiResult === null) {
         await new Promise((resolve) => setTimeout(resolve, 1500));
         apiResult = await apiPost<{ success: boolean; data: { user: Record<string, any> } } | null>(
           '/auth/login',
-          { identifier: loginIdentifier, password: loginPass },
-          null
+          { identifier: loginIdentifier, password: loginPass }
         );
       }
 
@@ -525,39 +464,10 @@ export default function LoginPage({ onLogin }: { onLogin: (user: AuthenticatedUs
     }
   };
 
-  const selectCoordinatorPillar = (pillar: 'CWTS' | 'LTS' | 'MTS', autoLogin = false) => {
-    setSelectedCoordPillar(pillar);
-    if (import.meta.env.DEV) {
-      const found = COORDINATOR_ACCOUNTS.find((c) => c.scope === pillar);
-      if (found) {
-        setLoginIdentifier(found.identifier);
-        setLoginPassword(found.password);
-        if (autoLogin) {
-          void performLogin(found.identifier, found.password, 'coordinator');
-        }
-      }
-    }
-    setError(null);
-  };
-
-  const selectDemoRole = (role: 'student' | 'facilitator' | 'coordinator' | 'admin', autoLogin = false) => {
+  const selectLoginRole = (role: 'student' | 'facilitator' | 'coordinator' | 'admin') => {
     setLoginRole(role);
     setError(null);
-    if (autoLogin && import.meta.env.DEV) {
-      if (role === 'coordinator') {
-        const found = COORDINATOR_ACCOUNTS.find((c) => c.scope === selectedCoordPillar) || COORDINATOR_ACCOUNTS[0];
-        setLoginIdentifier(found.identifier);
-        setLoginPassword(found.password);
-        void performLogin(found.identifier, found.password, role);
-      } else {
-        const creds = SEEDED_CREDENTIALS[role];
-        if (creds) {
-          setLoginIdentifier(creds.identifier);
-          setLoginPassword(creds.password);
-          void performLogin(creds.identifier, creds.password, role);
-        }
-      }
-    }
+    setLoginPassword('');
   };
 
   const openAuth = (nextMode: LoginMode = 'login', initialRole: 'student' | 'facilitator' | 'coordinator' | 'admin' = 'student') => {
@@ -665,7 +575,7 @@ export default function LoginPage({ onLogin }: { onLogin: (user: AuthenticatedUs
 
       setIsSubmitting(true);
       try {
-        const submission = await apiPost<{ success: boolean } | null>('/auth/pending-registration', pendingRequest, null);
+        const submission = await apiPost<{ success: boolean } | null>('/auth/pending-registration', pendingRequest);
         if (!submission?.success) {
           setError('Unable to submit your registration. Please try again.');
           return;
@@ -965,13 +875,14 @@ export default function LoginPage({ onLogin }: { onLogin: (user: AuthenticatedUs
       </main>
 
       {showAuth && (
-        <div
-          role="dialog"
+        <dialog
+          ref={authDialogRef}
           aria-modal="true"
           aria-labelledby="auth-dialog-title"
-          className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-slate-950/75 p-3 sm:p-4 md:p-6 backdrop-blur-sm"
+          onCancel={event => { event.preventDefault(); setShowAuth(false); }}
+          className="fixed inset-0 m-0 h-dvh max-h-none w-screen max-w-none flex items-center justify-center overflow-y-auto bg-transparent p-3 sm:p-4 md:p-6 backdrop:bg-slate-950/75 backdrop:backdrop-blur-sm not-open:hidden"
         >
-          <div className="relative w-full max-w-5xl my-auto rounded-3xl border border-slate-200/80 bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-950 overflow-hidden lg:grid lg:grid-cols-[380px_minmax(0,1fr)] max-h-[92vh] flex flex-col">
+          <div className="relative w-full max-w-5xl my-auto rounded-3xl border border-slate-200/80 bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-950 overflow-hidden lg:grid lg:grid-cols-[380px_minmax(0,1fr)] max-h-[92dvh] flex flex-col">
             {/* Left Branding Panel (Desktop Only) */}
             <section className="relative hidden bg-[#06245c] p-8 text-white lg:flex lg:flex-col lg:justify-between">
               <div className="absolute inset-x-0 top-0 h-1.5 bg-gradient-to-r from-[#f2b705] to-[#ffd24d]" />
@@ -1014,7 +925,7 @@ export default function LoginPage({ onLogin }: { onLogin: (user: AuthenticatedUs
             </section>
 
             {/* Right Form Panel */}
-            <section className="flex flex-col min-w-0 flex-1 max-h-[92vh] overflow-hidden bg-white dark:bg-slate-950">
+            <section className="flex flex-col min-w-0 min-h-0 flex-1 max-h-[92dvh] overflow-hidden bg-white dark:bg-slate-950">
               {/* Header with Title and Close Button */}
               <div className="shrink-0 p-5 sm:p-6 pb-0 flex items-start justify-between gap-3 border-b border-slate-100 dark:border-slate-800/60 pb-4">
                 <div className="min-w-0">
@@ -1083,13 +994,13 @@ export default function LoginPage({ onLogin }: { onLogin: (user: AuthenticatedUs
               {/* Feedback Alerts */}
               <div className="shrink-0 px-5 sm:px-6 pt-3">
                 {notice && (
-                  <div className="flex items-start gap-2.5 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-800 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-200">
+                  <div role="status" className="flex items-start gap-2.5 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-800 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-200">
                     <CheckCircle className="h-4 w-4 text-emerald-600 shrink-0 mt-0.5" />
                     <span>{notice}</span>
                   </div>
                 )}
                 {error && (
-                  <div className="flex items-start gap-2.5 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-800 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-200">
+                  <div role="alert" className="flex items-start gap-2.5 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-800 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-200">
                     <AlertCircle className="h-4 w-4 text-rose-600 shrink-0 mt-0.5" />
                     <span>{error}</span>
                   </div>
@@ -1421,7 +1332,8 @@ export default function LoginPage({ onLogin }: { onLogin: (user: AuthenticatedUs
                             <button
                               key={role}
                               type="button"
-                              onClick={() => selectDemoRole(role)}
+                              onClick={() => selectLoginRole(role)}
+                              aria-pressed={loginRole === role}
                               className={`flex items-center justify-center gap-1.5 rounded-xl border py-2.5 px-2 text-xs font-bold uppercase tracking-tight transition-all ${
                                 loginRole === role
                                   ? 'border-[#06245c] bg-[#06245c] text-white shadow-xs dark:border-blue-500 dark:bg-blue-600'
@@ -1434,65 +1346,6 @@ export default function LoginPage({ onLogin }: { onLogin: (user: AuthenticatedUs
                         </div>
                       </div>
 
-                      {loginRole === 'coordinator' && (
-                        <div className="flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 p-2 dark:border-slate-800 dark:bg-slate-900">
-                          <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 pl-1 dark:text-slate-400">
-                            Pillar:
-                          </span>
-                          {COORDINATOR_ACCOUNTS.map((c) => (
-                            <button
-                              key={c.scope}
-                              type="button"
-                              onClick={() => selectCoordinatorPillar(c.scope)}
-                              className={`flex-1 rounded-lg py-1.5 px-2 text-center text-xs font-bold transition-all ${
-                                selectedCoordPillar === c.scope
-                                  ? 'bg-[#06245c] text-white shadow-xs dark:bg-blue-600'
-                                  : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'
-                              }`}
-                            >
-                              {c.label}
-                            </button>
-                          ))}
-                        </div>
-                      )}
-
-                      {/* Developer Quick-Fill Helper (DEV only, completely hidden in production) */}
-                      {import.meta.env.DEV && (() => {
-                        const activeCreds = loginRole === 'coordinator'
-                          ? (COORDINATOR_ACCOUNTS.find((c) => c.scope === selectedCoordPillar) || COORDINATOR_ACCOUNTS[0])
-                          : SEEDED_CREDENTIALS[loginRole];
-
-                        return (
-                          <div className="rounded-xl border border-amber-300/80 bg-amber-50/70 p-3 text-left dark:border-amber-500/30 dark:bg-amber-950/20">
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-amber-900 dark:text-amber-200">
-                                <Sparkles className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />
-                                Dev Tool: {activeCreds.title}
-                              </span>
-                              <span className="font-mono text-[10px] text-amber-700 dark:text-amber-300">
-                                PW: {SEEDED_PASSWORD}
-                              </span>
-                            </div>
-                            <p className="mt-1 text-xs text-slate-700 dark:text-slate-300">
-                              Target account: <span className="font-semibold text-slate-900 dark:text-white">{activeCreds.name}</span> ({activeCreds.identifier})
-                            </p>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                if (loginRole === 'coordinator') {
-                                  selectCoordinatorPillar(selectedCoordPillar, true);
-                                } else {
-                                  selectDemoRole(loginRole, true);
-                                }
-                              }}
-                              className="mt-2 inline-flex items-center gap-1.5 text-xs font-bold text-blue-700 hover:text-blue-900 dark:text-blue-400 dark:hover:text-blue-200 cursor-pointer"
-                            >
-                              <Sparkles className="h-3 w-3 text-amber-500" />
-                              One-Click Fill & Sign In
-                            </button>
-                          </div>
-                        );
-                      })()}
 
                       {/* Identifier and Password Fields */}
                       <Field
@@ -1543,7 +1396,7 @@ export default function LoginPage({ onLogin }: { onLogin: (user: AuthenticatedUs
 
             </section>
           </div>
-        </div>
+        </dialog>
       )}
     </div>
   );
@@ -1832,22 +1685,25 @@ function Field({
   autoComplete?: string;
 }) {
   const isPassword = type === 'password';
+  const fieldId = useId();
   const [showPassword, setShowPassword] = useState(false);
   const resolvedType = isPassword ? (showPassword ? 'text' : 'password') : type;
 
   return (
-    <label className="block text-left">
-      <span className="mb-1.5 flex items-center justify-between text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">
+    <div className="block text-left">
+      <label htmlFor={fieldId} className="mb-1.5 flex items-center justify-between text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">
         <span>
           {label} <RequiredMark required={required} />
         </span>
         <RequiredMark optional={optional} />
-      </span>
+      </label>
       <span className="relative block">
         {Icon && (
           <Icon className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
         )}
         <input
+          id={fieldId}
+          aria-describedby={helper ? fieldId + '-help' : undefined}
           type={resolvedType}
           value={value}
           onChange={(event) => onChange(event.target.value)}
@@ -1876,8 +1732,8 @@ function Field({
           </button>
         )}
       </span>
-      {helper && <span className="mt-1 block text-[11px] text-slate-500 dark:text-slate-400">{helper}</span>}
-    </label>
+      {helper && <span id={fieldId + '-help'} className="mt-1 block text-[11px] text-slate-500 dark:text-slate-400">{helper}</span>}
+    </div>
   );
 }
 
