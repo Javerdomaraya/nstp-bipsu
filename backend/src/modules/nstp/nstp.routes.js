@@ -33,6 +33,7 @@ import {
   listAdminAssessments, createAdminAssessment, updateAdminAssessment, removeAdminAssessment,
   listCoordinatorAssessments, createCoordinatorAssessment, updateCoordinatorAssessment, removeCoordinatorAssessment,
   listInstructorAssessments, createInstructorAssessment, updateInstructorAssessment, removeInstructorAssessment,
+  createInstructorModule, updateInstructorModule, removeInstructorModule,
   listStaffAssessments, createStaffAssessment, updateStaffAssessment, removeStaffAssessment,
   listMyAssessments, listAdminAssessmentAttempts, overrideAdminAssessmentAttempt,
   listAdminQualifyingExamAttempts, adminVoidQualifyingExamAttempt,
@@ -82,14 +83,14 @@ adminResource('training-groups', adminTrainingGroups);
 
 // Attendance records & sessions: Staff read access
 router.get('/admin/attendance-records', ...staff, asyncHandler(getCurrentStaffContext), asyncHandler(listStaffAttendanceRecords));
-router.post('/admin/attendance-records', ...staff, strictWriteLimiter, rejectProhibitedCredentialFields, asyncHandler(adminAttendanceRecords.upsert));
-router.post('/admin/attendance-records/batch', ...staff, strictWriteLimiter, rejectProhibitedCredentialFields, validateRequest(nstpBatchSchema), asyncHandler(adminAttendanceRecords.batch));
-router.delete('/admin/attendance-records/:id', ...staff, strictWriteLimiter, asyncHandler(adminAttendanceRecords.remove));
+router.post('/admin/attendance-records', ...admin, strictWriteLimiter, rejectProhibitedCredentialFields, asyncHandler(adminAttendanceRecords.upsert));
+router.post('/admin/attendance-records/batch', ...admin, strictWriteLimiter, rejectProhibitedCredentialFields, validateRequest(nstpBatchSchema), asyncHandler(adminAttendanceRecords.batch));
+router.delete('/admin/attendance-records/:id', ...admin, strictWriteLimiter, asyncHandler(adminAttendanceRecords.remove));
 
 router.get('/admin/attendance-sessions', ...staff, asyncHandler(getCurrentStaffContext), asyncHandler(listStaffAttendanceSessions));
-router.post('/admin/attendance-sessions', ...staff, strictWriteLimiter, rejectProhibitedCredentialFields, asyncHandler(adminAttendanceSessions.upsert));
-router.post('/admin/attendance-sessions/batch', ...staff, strictWriteLimiter, rejectProhibitedCredentialFields, validateRequest(nstpBatchSchema), asyncHandler(adminAttendanceSessions.batch));
-router.delete('/admin/attendance-sessions/:id', ...staff, strictWriteLimiter, asyncHandler(adminAttendanceSessions.remove));
+router.post('/admin/attendance-sessions', ...admin, strictWriteLimiter, rejectProhibitedCredentialFields, asyncHandler(adminAttendanceSessions.upsert));
+router.post('/admin/attendance-sessions/batch', ...admin, strictWriteLimiter, rejectProhibitedCredentialFields, validateRequest(nstpBatchSchema), asyncHandler(adminAttendanceSessions.batch));
+router.delete('/admin/attendance-sessions/:id', ...admin, strictWriteLimiter, asyncHandler(adminAttendanceSessions.remove));
 
 adminResource('qualifying-results', adminQualifyingResults);
 router.get('/admin/qualifying-exam/attempts', ...admin, asyncHandler(listAdminQualifyingExamAttempts));
@@ -114,6 +115,9 @@ router.post('/students/me/qualifying-exam/submit', authenticate, requireRole('ST
 
 router.get('/instructors/classes', authenticate, requireRole('INSTRUCTOR'), asyncHandler(getCurrentInstructor), asyncHandler(listInstructorClasses));
 router.get('/instructors/modules', authenticate, requireRole('INSTRUCTOR'), asyncHandler(getCurrentInstructor), asyncHandler(listInstructorModules));
+router.post('/instructors/modules', authenticate, requireRole('INSTRUCTOR'), strictWriteLimiter, asyncHandler(getCurrentInstructor), validateRequest(createModuleSchema), asyncHandler(createInstructorModule));
+router.patch('/instructors/modules/:id', authenticate, requireRole('INSTRUCTOR'), strictWriteLimiter, asyncHandler(getCurrentInstructor), validateRequest(updateModuleSchema), asyncHandler(updateInstructorModule));
+router.delete('/instructors/modules/:id', authenticate, requireRole('INSTRUCTOR'), strictWriteLimiter, asyncHandler(getCurrentInstructor), asyncHandler(removeInstructorModule));
 router.get('/instructors/assessments', authenticate, requireRole('INSTRUCTOR'), asyncHandler(getCurrentInstructor), asyncHandler(listInstructorAssessments));
 router.post('/instructors/assessments', authenticate, requireRole('INSTRUCTOR'), strictWriteLimiter, asyncHandler(getCurrentInstructor), validateRequest(createAssessmentSchema), asyncHandler(createInstructorAssessment));
 router.patch('/instructors/assessments/:id', authenticate, requireRole('INSTRUCTOR'), strictWriteLimiter, asyncHandler(getCurrentInstructor), validateRequest(updateAssessmentSchema), asyncHandler(updateInstructorAssessment));

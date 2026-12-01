@@ -1,6 +1,7 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import type { FacilitatorUser } from '../../../services/authUser';
-import { apiGet, apiPost, apiDel } from '../../../services/apiClient';
+import { apiDel } from '../../../services/apiClient';
+import { fetchAssignedStudents, fetchInstructorAttendance, saveInstructorAttendanceRecord, saveInstructorAttendanceSession } from '../../../services/attendance';
 import { toast } from 'sonner';
 import {
   BarChart3,
@@ -39,8 +40,8 @@ import {
   NstpStudent,
   AttendanceStatus,
 } from '../../../data/nstpData';
-import { useModules, useStudents } from '../../../hooks/index';
 import { fetchManagedAssessments } from '../../../services/assessments';
+import ModulesPage from '../../../pages/ModulesPage';
 
 const componentColors = ['#10b981', '#2563eb', '#f59e0b', '#8b5cf6', '#06b6d4'];
 const gradeColors = ['#10b981', '#2563eb', '#f59e0b', '#8b5cf6', '#ef4444'];
@@ -73,43 +74,38 @@ export default function FacilitatorDashboard({
   const [editSessionDate, setEditSessionDate] = useState('');
   const [search, setSearch] = useState('');
 
-  const { data: serverStudents = [] } = useStudents();
-  const { data: modules = [] } = useModules();
+  const [attendanceBusy, setAttendanceBusy] = useState(false);
+  const [rosterError, setRosterError] = useState('');
+  const [rosterLoading, setRosterLoading] = useState(true);
+  const [rosterReload, setRosterReload] = useState(0);
 
   useEffect(() => {
-    setStudents(serverStudents);
-  }, [serverStudents]);
-
-  useEffect(() => {
-    // Fetch live instructor attendance records from server
-    apiGet<NstpAttendanceSession[]>('/nstp/instructors/attendance-sessions', [])
-      .then((records) => {
-        if (Array.isArray(records)) {
-          setAttendanceSessions(records);
-        }
-      })
-      .catch(() => {});
-
-    apiGet<NstpAttendanceRecord[]>('/nstp/instructors/attendance-records', [])
-      .then((records) => {
-        if (Array.isArray(records)) {
-          setAttendanceRecords(records);
-        }
-      })
-      .catch(() => {});
+    let cancelled = false;
+    setRosterLoading(true);
+    setRosterError('');
+    Promise.all([fetchAssignedStudents(), fetchInstructorAttendance()]).then(([roster, attendance]) => {
+      if (cancelled) return;
+      setStudents(roster);
+      setAttendanceSessions(attendance.sessions);
+      setAttendanceRecords(attendance.records);
+    }).catch(error => {
+      if (cancelled) return;
+      setStudents([]);
+      setAttendanceSessions([]);
+      setAttendanceRecords([]);
+      setRosterError(error instanceof Error ? error.message : 'Unable to load assigned class records.');
+    }).finally(() => { if (!cancelled) setRosterLoading(false); });
 
     fetchManagedAssessments('facilitator').then((records) => {
-      setAssessments(records);
+      if (!cancelled) setAssessments(records);
     }).catch(() => { /* dashboard keeps the last display cache and never treats it as writable authority */ });
-  }, []);
+    return () => { cancelled = true; };
+  }, [user.id, rosterReload]);
 
   const assignedMunicipalities = (user.municipalities && user.municipalities.length > 0)
     ? user.municipalities
-    : (user.municipality ? [user.municipality] : ['Naval', 'Almeria']);
-  const scopedStudents = useMemo(
-    () => students.filter((student) => student.municipality && assignedMunicipalities.includes(student.municipality)),
-    [students, assignedMunicipalities],
-  );
+    : (user.municipality ? [user.municipality] : []);
+  const scopedStudents = students;
 
   const query = search.trim().toLowerCase();
 
@@ -118,7 +114,7 @@ export default function FacilitatorDashboard({
   const latestRecords = latestSession ? attendanceRecords.filter((r) => r.sessionId === latestSession.id) : [];
   const presentCount = latestRecords.filter((r) => r.status === 'present' || r.status === 'late').length;
   const attendanceToday = scopedStudents.length && latestRecords.length ? Math.round((presentCount / scopedStudents.length) * 100) : 0;
-  const gradeValues: number[] = scopedStudents.map((s) => s.progress || 0).filter((g) => g > 0);
+  const gradeValues: number[] = scopedStudents.map((s) => s.progress || 0);
   const averageProgress = gradeValues.length ? Math.round(gradeValues.reduce((sum, grade) => sum + grade, 0) / gradeValues.length) : 0;
 
   const componentData = NSTP_COMPONENTS.map((component) => ({
@@ -131,11 +127,11 @@ export default function FacilitatorDashboard({
     { range: '85 - 89', value: gradeValues.filter((grade) => grade >= 85 && grade < 90).length },
     { range: '80 - 84', value: gradeValues.filter((grade) => grade >= 80 && grade < 85).length },
     { range: '75 - 79', value: gradeValues.filter((grade) => grade >= 75 && grade < 80).length },
-    { range: 'Below 75', value: gradeValues.filter((grade) => grade > 0 && grade < 75).length },
+    { range: 'Below 75', value: gradeValues.filter((grade) => grade < 75).length },
   ];
 
   const recentAssessments = assessments
-    .filter((assessment) => assessment.ownerRole === 'facilitator' && (assessment.ownerId === user.id || assessment.ownerId === 'facilitator-1'))
+    .filter((assessment) => assessment.ownerRole === 'facilitator' && assessment.ownerId === user.id)
     .slice(0, 4);
 
   const getRecentSaturdays = (count: number): string[] => {
@@ -151,7 +147,8 @@ export default function FacilitatorDashboard({
     return dates;
   };
 
-  const createAttendanceSession = () => {
+  const createAttendanceSession = async () => {
+    if (attendanceBusy || rosterLoading || rosterError) return;
     const date = newSessionDate || getRecentSaturdays(1)[0];
     if (!date) return;
     const existing = attendanceSessions.find((s) => s.date === date);
@@ -163,13 +160,16 @@ export default function FacilitatorDashboard({
       title: newSessionTitle.trim() || `NSTP Session - ${new Date(date).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })}`,
       createdAt: new Date().toISOString(),
     };
-    const nextSessions = [...attendanceSessions, session].sort((a, b) => b.date.localeCompare(a.date));
-    setAttendanceSessions(nextSessions);
-    apiPost('/nstp/instructors/attendance-sessions', session)
-      .then(() => toast.success('Attendance session saved to server.'))
-      .catch((err) => console.warn('Could not sync session to server:', err));
-    setNewSessionTitle('');
-    setNewSessionDate('');
+    setAttendanceBusy(true);
+    try {
+      const saved = await saveInstructorAttendanceSession(session);
+      setAttendanceSessions(current => [...current, saved].sort((a, b) => b.date.localeCompare(a.date)));
+      toast.success('Attendance session saved to server.');
+      setNewSessionTitle('');
+      setNewSessionDate('');
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Unable to save attendance session.');
+    } finally { setAttendanceBusy(false); }
   };
 
   const startEditSession = (session: NstpAttendanceSession) => {
@@ -178,76 +178,57 @@ export default function FacilitatorDashboard({
     setEditSessionDate(session.date);
   };
 
-  const saveEditSession = () => {
-    if (!editingSessionId || !editSessionDate) return;
+  const saveEditSession = async () => {
+    if (!editingSessionId || !editSessionDate || attendanceBusy || rosterLoading || rosterError) return;
     const updated = {
       title: editSessionTitle.trim() || 'NSTP Session',
       date: editSessionDate,
       id: editingSessionId,
     };
-    const nextSessions = attendanceSessions.map((s) =>
-      s.id === editingSessionId
-        ? { ...s, title: updated.title, date: updated.date, updatedAt: new Date().toISOString() }
-        : s
-    );
-    setAttendanceSessions(nextSessions);
-    apiPost('/nstp/instructors/attendance-sessions', updated)
-      .then(() => toast.success('Session updated.'))
-      .catch((err) => console.warn('Could not update session on server:', err));
-    setEditingSessionId(null);
+    setAttendanceBusy(true);
+    try {
+      const saved = await saveInstructorAttendanceSession(updated);
+      setAttendanceSessions(current => current.map(s => s.id === saved.id ? saved : s));
+      toast.success('Session updated.');
+      setEditingSessionId(null);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Unable to update attendance session.');
+    } finally { setAttendanceBusy(false); }
   };
 
   const cancelEditSession = () => {
     setEditingSessionId(null);
   };
 
-  const deleteAttendanceSession = (sessionId: string) => {
-    const nextSessions = attendanceSessions.filter((s) => s.id !== sessionId);
-    const nextRecords = attendanceRecords.filter((r) => r.sessionId !== sessionId);
-    setAttendanceSessions(nextSessions);
-    setAttendanceRecords(nextRecords);
-    apiDel(`/nstp/instructors/attendance-sessions/${sessionId}`, null)
-      .then(() => toast.success('Session deleted.'))
-      .catch((err) => console.warn('Could not delete session on server:', err));
+  const deleteAttendanceSession = async (sessionId: string) => {
+    if (attendanceBusy || rosterLoading || rosterError) return;
+    setAttendanceBusy(true);
+    try {
+      const response = await apiDel<{ success: boolean }>(`/nstp/instructors/attendance-sessions/${encodeURIComponent(sessionId)}`);
+      if (!response?.success) throw new Error('The server did not confirm deletion.');
+      setAttendanceSessions(current => current.filter(s => s.id !== sessionId));
+      setAttendanceRecords(current => current.filter(r => r.sessionId !== sessionId));
+      toast.success('Session deleted.');
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Unable to delete attendance session.');
+    } finally { setAttendanceBusy(false); }
   };
 
   const getStudentAttendance = (studentId: string, sessionId: string): AttendanceStatus | undefined => {
     return attendanceRecords.find((r) => r.studentId === studentId && r.sessionId === sessionId)?.status;
   };
 
-  const setAttendance = (student: NstpStudent, sessionId: string, status: AttendanceStatus) => {
-    const studentKey = student.studentId || student.id;
-    const existingIndex = attendanceRecords.findIndex((r) => r.studentId === studentKey && r.sessionId === sessionId);
-    let nextRecords: NstpAttendanceRecord[];
-    let targetRecord: NstpAttendanceRecord;
-    if (existingIndex >= 0) {
-      if (attendanceRecords[existingIndex].status === status) {
-        nextRecords = attendanceRecords.filter((_, i) => i !== existingIndex);
-        targetRecord = { ...attendanceRecords[existingIndex], status };
-      } else {
-        targetRecord = { ...attendanceRecords[existingIndex], status, updatedAt: new Date().toISOString() };
-        nextRecords = attendanceRecords.map((r, i) =>
-          i === existingIndex ? targetRecord : r
-        );
-      }
-    } else {
-      targetRecord = {
-        id: `atr-${Math.random().toString(36).slice(2, 10)}`,
-        studentId: studentKey,
-        sessionId,
-        status,
-        facilitatorId: user.id,
-        updatedAt: new Date().toISOString(),
-      };
-      nextRecords = [...attendanceRecords, targetRecord];
-    }
-    setAttendanceRecords(nextRecords);
-    apiPost('/nstp/instructors/attendance-records', {
-      id: targetRecord.id,
-      studentId: studentKey,
-      sessionId,
-      status,
-    }).catch((err) => console.warn('Could not sync attendance record to server:', err));
+  const setAttendance = async (student: NstpStudent, sessionId: string, status: AttendanceStatus) => {
+    if (attendanceBusy || rosterLoading || rosterError || !student.studentId) return;
+    const existing = attendanceRecords.find(r => r.studentId === student.studentId && r.sessionId === sessionId);
+    if (existing?.status === status) return;
+    setAttendanceBusy(true);
+    try {
+      const saved = await saveInstructorAttendanceRecord({ id: existing?.id || crypto.randomUUID(), studentId: student.studentId, sessionId, status });
+      setAttendanceRecords(current => [...current.filter(r => r.id !== saved.id && !(r.studentId === saved.studentId && r.sessionId === saved.sessionId)), saved]);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Unable to save attendance record.');
+    } finally { setAttendanceBusy(false); }
   };
 
   const getAttendanceCounts = (sessionId: string) => {
@@ -280,7 +261,7 @@ export default function FacilitatorDashboard({
 
     let yPos = 116;
     doc.setFontSize(14);
-    doc.text('Grade Distribution', margin, yPos);
+    doc.text('Module Completion Distribution', margin, yPos);
     yPos += 18;
 
     const gradeTableData = gradeDistribution
@@ -290,7 +271,7 @@ export default function FacilitatorDashboard({
     if (gradeTableData.length) {
       autoTable(doc, {
         startY: yPos,
-        head: [['Grade Range', 'Students', 'Percentage']],
+        head: [['Completion Range', 'Students', 'Percentage']],
         body: gradeTableData,
         styles: { fontSize: 9 },
         headStyles: { fillColor: [37, 99, 235] },
@@ -478,15 +459,15 @@ export default function FacilitatorDashboard({
       key: 'submissions',
       header: 'Submissions',
       align: 'center',
-      render: (_assessment, index) => (
+      render: () => (
         <span className="font-medium text-slate-600 dark:text-slate-300">
-          {Math.max(0, scopedStudents.length - index * 4)} / {scopedStudents.length}
+          Not available
         </span>
       ),
     },
     {
       key: 'updatedAt',
-      header: 'Due Date',
+      header: 'Last Updated',
       render: (assessment) => (
         <span className="text-slate-600 dark:text-slate-300">
           {new Date(assessment.updatedAt).toLocaleDateString()}
@@ -511,54 +492,11 @@ export default function FacilitatorDashboard({
     },
   ];
 
-  const moduleColumns: ColumnDef<any>[] = [
-    {
-      key: 'title',
-      header: 'Title',
-      isPrimary: true,
-      render: (mod) => (
-        <span className="font-semibold text-slate-900 dark:text-white">
-          {mod.title}
-        </span>
-      ),
-    },
-    {
-      key: 'hours',
-      header: 'Hours',
-      align: 'center',
-      width: 'w-24',
-      render: (mod) => (
-        <span className="font-medium text-slate-600 dark:text-slate-300">
-          {mod.hours}h
-        </span>
-      ),
-    },
-    {
-      key: 'difficulty',
-      header: 'Difficulty',
-      align: 'center',
-      width: 'w-32',
-      render: (mod) => (
-        <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700 dark:bg-slate-800 dark:text-slate-200">
-          {mod.difficulty}
-        </span>
-      ),
-    },
-    {
-      key: 'component',
-      header: 'Component',
-      align: 'center',
-      width: 'w-32',
-      render: (mod) => (
-        <span className="text-slate-600 dark:text-slate-300">
-          {mod.component || 'Common'}
-        </span>
-      ),
-    },
-  ];
-
   const dashboardContent = (
     <div className="space-y-5">
+      {rosterLoading && <p role="status" className="text-sm text-slate-500">Loading assigned students and attendance…</p>}
+      {rosterError && <p role="alert" className="rounded-xl border border-rose-200 p-3 text-sm text-rose-700 dark:text-rose-300">{rosterError} <button className="underline" onClick={() => setRosterReload(value => value + 1)}>Retry</button></p>}
+      {attendanceBusy && <p role="status" className="text-sm text-slate-500">Saving attendance changes…</p>}
       {view === 'dashboard' && (
         <>
           <section className="rounded-2xl border border-slate-200 bg-gradient-to-br from-[#061A3A] via-[#0B3D91] to-[#0B3D91] p-5 text-white shadow-md shadow-slate-200/50 dark:border-slate-800 dark:shadow-none">
@@ -628,7 +566,7 @@ export default function FacilitatorDashboard({
               onClick={() => setView('attendance-sheet')}
             />
             <StatCard
-              title="Attendance Today"
+              title="Latest Session Attendance"
               value={`${attendanceToday}%`}
               detail={`${Math.round((attendanceToday / 100) * scopedStudents.length)} present / ${scopedStudents.length} total`}
               icon={CheckCircle}
@@ -716,7 +654,7 @@ export default function FacilitatorDashboard({
 
                   <article className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-950">
                     <div className="mb-4 flex items-center justify-between gap-3">
-                      <h2 className="text-lg font-semibold text-slate-950 dark:text-white">Grade Distribution</h2>
+                      <h2 className="text-lg font-semibold text-slate-950 dark:text-white">Module Completion Distribution</h2>
                       <button onClick={() => setView('grade-book')} className="text-sm font-medium text-blue-700 dark:text-blue-300 hover:underline">View grade book</button>
                     </div>
                     <div className="h-64 min-h-64 min-w-0">
@@ -772,26 +710,7 @@ export default function FacilitatorDashboard({
             )}
 
             {view === 'modules' && (
-              <section className="space-y-4">
-                <DataTable
-                  title="Module Library"
-                  subtitle="Browse published modules (read-only)."
-                  data={modules}
-                  columns={moduleColumns}
-                  keyExtractor={(mod) => mod.id}
-                  emptyMessage="No modules available yet"
-                  emptySubtext="Modules are created and maintained by the coordinator."
-                  actionSlot={
-                    <button
-                      onClick={() => setView('dashboard')}
-                      className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-700 shadow-sm transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 shrink-0 cursor-pointer"
-                    >
-                      <ChevronDown className="h-3.5 w-3.5 rotate-90" />
-                      Back
-                    </button>
-                  }
-                />
-              </section>
+              <ModulesPage role="facilitator" user={user} onBack={() => setView('dashboard')} />
             )}
 
             {view === 'attendance-sheet' && (
@@ -830,6 +749,7 @@ export default function FacilitatorDashboard({
                   </div>
                   <button
                     onClick={createAttendanceSession}
+                    disabled={attendanceBusy || rosterLoading || !!rosterError}
                     className="inline-flex h-10 items-center justify-center gap-2 rounded-xl bg-blue-700 px-5 text-sm font-semibold text-white hover:bg-blue-800 shrink-0 cursor-pointer"
                   >
                     <Check className="h-4 w-4" />
@@ -870,7 +790,7 @@ export default function FacilitatorDashboard({
                                   />
                                 </div>
                                 <div className="flex gap-1">
-                                  <button onClick={saveEditSession} className="inline-flex h-8 items-center gap-1 rounded-lg bg-blue-700 px-3 text-xs font-semibold text-white hover:bg-blue-800">
+                                  <button onClick={saveEditSession} disabled={attendanceBusy || rosterLoading || !!rosterError} className="inline-flex h-8 items-center gap-1 rounded-lg bg-blue-700 px-3 text-xs font-semibold text-white hover:bg-blue-800">
                                     <Check className="h-3.5 w-3.5" /> Save
                                   </button>
                                   <button onClick={cancelEditSession} className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-600 hover:bg-slate-100 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-300">
@@ -908,6 +828,7 @@ export default function FacilitatorDashboard({
                                   </button>
                                   <button
                                     onClick={() => deleteAttendanceSession(session.id)}
+                                    disabled={attendanceBusy || rosterLoading || !!rosterError}
                                     className="grid h-7 w-7 place-items-center rounded-lg border border-rose-200 text-rose-500 hover:bg-rose-50 dark:border-rose-500/30 dark:hover:bg-rose-500/10"
                                     title="Delete session"
                                   >
@@ -956,6 +877,7 @@ export default function FacilitatorDashboard({
                                               <button
                                                 key={status}
                                                 onClick={() => setAttendance(student, session.id, status)}
+                                                disabled={attendanceBusy || rosterLoading || !!rosterError}
                                                 className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1.5 text-[11px] font-semibold leading-none transition-all ${
                                                   isActive ? activeColors[status] : btnColors[status]
                                                 }`}
@@ -1002,7 +924,7 @@ export default function FacilitatorDashboard({
                     </button>
                     <div>
                       <h2 className="text-lg font-semibold text-slate-950 dark:text-white">Reports</h2>
-                      <p className="text-sm text-slate-500 dark:text-slate-400">Class analytics and grade distribution.</p>
+                      <p className="text-sm text-slate-500 dark:text-slate-400">Class analytics and module completion distribution.</p>
                     </div>
                   </div>
                   <button
@@ -1026,7 +948,7 @@ export default function FacilitatorDashboard({
                     />
                   </div>
                   <article className="lg:col-span-5 min-w-0 w-full rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-950">
-                    <h2 className="mb-4 text-lg font-semibold text-slate-950 dark:text-white">Grade Distribution</h2>
+                    <h2 className="mb-4 text-lg font-semibold text-slate-950 dark:text-white">Module Completion Distribution</h2>
                     <div className="h-64 min-h-64 w-full min-w-0">
                       <ResponsiveContainer width="100%" height="100%" minWidth={1} minHeight={1}>
                         <BarChart data={gradeDistribution} margin={{ top: 12, right: 8, left: -18, bottom: 0 }}>

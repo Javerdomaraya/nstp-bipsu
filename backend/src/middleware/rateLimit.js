@@ -10,9 +10,21 @@ export function assertRateLimitConfiguration() {
   }
 }
 
+export async function isRateLimitStoreReady() {
+  if (!sharedStoreConfigured()) return process.env.NODE_ENV !== 'production';
+  try {
+    const response = await fetch(`${process.env.UPSTASH_REDIS_REST_URL}/ping`, {
+      headers: { Authorization: `Bearer ${process.env.UPSTASH_REDIS_REST_TOKEN}` },
+      signal: AbortSignal.timeout(3000),
+    });
+    return response.ok && (await response.json()).result === 'PONG';
+  } catch { return false; }
+}
+
 function clientKey(req) {
   // req.ip is trustworthy only after Express's explicit trust-proxy configuration.
-  return req.user?.id || req.ip || 'unknown';
+  const userId = req.user?.id || req.rateLimitUserId;
+  return userId ? `user:${userId}` : `ip:${req.ip || 'unknown'}`;
 }
 
 async function incrementShared(key, windowMs) {
@@ -20,10 +32,17 @@ async function incrementShared(key, windowMs) {
     method: 'POST',
     headers: { Authorization: `Bearer ${process.env.UPSTASH_REDIS_REST_TOKEN}`, 'Content-Type': 'application/json' },
     body: JSON.stringify([['INCR', key], ['PEXPIRE', key, String(windowMs), 'NX'], ['PTTL', key]]),
+    signal: AbortSignal.timeout(3000),
   });
   if (!response.ok) throw new Error('Shared rate-limit store unavailable.');
   const results = await response.json();
-  return { count: Number(results[0]?.result || 0), ttl: Math.max(0, Number(results[2]?.result || windowMs)) };
+  if (!Array.isArray(results) || results.length !== 3 || results.some(result => !result || result.error) ||
+      !Number.isSafeInteger(results[0].result) || results[0].result < 1 ||
+      ![0, 1].includes(results[1].result) ||
+      !Number.isSafeInteger(results[2].result) || results[2].result < 0 || results[2].result > windowMs) {
+    throw new Error('Invalid shared rate-limit response.');
+  }
+  return { count: results[0].result, ttl: results[2].result };
 }
 
 function incrementDevelopment(key, windowMs) {

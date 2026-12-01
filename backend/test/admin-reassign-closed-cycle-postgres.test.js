@@ -2,7 +2,7 @@ import { enforceTestDatabase } from './test-db-guard.js';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-process.env.DATABASE_URL ||= 'postgresql://neondb_owner:npg_2wuOR3NhbaAF@ep-long-truth-a1cnk55w.ap-southeast-1.aws.neon.tech/nstp_fresh_test?sslmode=require';
+// DATABASE_URL must be supplied explicitly; never fall back to a remote database.
 enforceTestDatabase();
 
 const { default: prisma } = await import('../src/db/prisma.js');
@@ -178,8 +178,9 @@ test('real postgres: locking current-cycle row throws on zero rows when no cycle
   assert.match(res.body.error, /No active qualifying application cycle|Component application state row not found/i);
 });
 
-test('real postgres: locking current-cycle row throws on multiple open rows', async () => {
-  // Create two open application states
+test('real postgres: two open historical rows without a current cycle cannot permit submission', async () => {
+  // Open status alone does not select a current cycle; the unique index
+  // separately prevents two rows from being current.
   await prisma.componentApplicationState.deleteMany({});
   await prisma.componentApplicationState.createMany({
     data: [
@@ -248,18 +249,9 @@ test('real postgres: locking current-cycle row throws on multiple open rows', as
   };
   const res = mockResponse();
 
-  let threwError = null;
-  try {
-    await submitMyQualifyingExam(req, res);
-  } catch (err) {
-    threwError = err;
-  }
-
-  // Either thrown 500 error or returned 500 response
-  if (threwError) {
-    assert.equal(threwError.code, 'ROW_LOCK_MULTIPLE_ROWS');
-  } else {
-    assert.equal(res.statusCode, 500);
-    assert.match(res.body.error, /Multiple active.*application cycle/i);
-  }
+  await submitMyQualifyingExam(req, res);
+  assert.equal(res.statusCode, 409);
+  assert.match(res.body.error, /Component application state row not found|No active qualifying application cycle/i);
+  const unchanged = await prisma.qualifyingExamAttempt.findUnique({ where: { id: attempt.id } });
+  assert.equal(unchanged.status, 'STARTED');
 });

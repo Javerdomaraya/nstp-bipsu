@@ -2,7 +2,7 @@ import { enforceTestDatabase } from './test-db-guard.js';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-process.env.DATABASE_URL ||= 'postgresql://neondb_owner:npg_2wuOR3NhbaAF@ep-long-truth-a1cnk55w.ap-southeast-1.aws.neon.tech/nstp_fresh_test?sslmode=require';
+// DATABASE_URL must be supplied explicitly; never fall back to a remote database.
 enforceTestDatabase();
 
 const { default: prisma } = await import('../src/db/prisma.js');
@@ -144,8 +144,8 @@ test('real postgres: lock query throws on zero rows, and lock-timeout error is r
   const questions = startRes.body.data.questions;
   const answers = questions.map((q) => ({ questionId: q.id, optionIndex: 0 }));
 
-  // Rename 'default' row to temporarily simulate 0 rows in PostgreSQL
-  await prisma.$executeRawUnsafe(`UPDATE component_application_state SET id = 'default-temp' WHERE id = 'default'`);
+  // Deactivate the current row; renaming its ID no longer affects the lock.
+  await prisma.componentApplicationState.update({ where: { id: 'default' }, data: { isCurrent: false } });
 
   try {
     const submitReq = {
@@ -155,19 +155,13 @@ test('real postgres: lock query throws on zero rows, and lock-timeout error is r
     };
     const submitRes = mockResponse();
 
-    await assert.rejects(
-      async () => {
-        await submitMyQualifyingExam(submitReq, submitRes);
-      },
-      (err) => {
-        assert.match(err.message, /Component application state row 'default' not found/);
-        return true;
-      },
-      'Submitting when default row is missing must throw an explicit error on zero rows'
-    );
+    await submitMyQualifyingExam(submitReq, submitRes);
+    assert.equal(submitRes.statusCode, 409);
+    assert.match(submitRes.body.error, /Component application state row not found/);
+    const unchanged = await prisma.qualifyingExamAttempt.findUnique({ where: { id: attemptId } });
+    assert.equal(unchanged.status, 'STARTED', 'failed allocation must roll back the attempt claim');
   } finally {
-    // Restore 'default' row in PostgreSQL
-    await prisma.$executeRawUnsafe(`UPDATE component_application_state SET id = 'default' WHERE id = 'default-temp'`);
+    await prisma.componentApplicationState.update({ where: { id: 'default' }, data: { isCurrent: true } });
   }
 
   // --- PART 3: After restoring default row, verify successful submit ---

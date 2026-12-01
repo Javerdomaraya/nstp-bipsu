@@ -26,6 +26,7 @@ export function createCorsMiddleware() {
       return callback(new Error('CORS blocked origin'));
     },
     credentials: true,
+    exposedHeaders: ['Retry-After', 'X-RateLimit-Limit', 'X-RateLimit-Remaining', 'X-RateLimit-Reset'],
   });
 }
 

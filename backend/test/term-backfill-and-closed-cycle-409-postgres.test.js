@@ -5,7 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 
-process.env.DATABASE_URL ||= 'postgresql://neondb_owner:npg_2wuOR3NhbaAF@ep-long-truth-a1cnk55w.ap-southeast-1.aws.neon.tech/nstp_fresh_test?sslmode=require';
+// DATABASE_URL must be supplied explicitly; never fall back to a remote database.
 enforceTestDatabase();
 
 const { default: prisma } = await import('../src/db/prisma.js');
@@ -34,7 +34,7 @@ const migrationPath = path.resolve(
   '../prisma/migrations/20260826000000_term_aware_enrollments_and_application_state/migration.sql'
 );
 
-test('real postgres: migration backfills dev data, applies unique constraint, and refuses start/placement with 409 when no cycle is open', async () => {
+test('real postgres: migration backfills dev data, enforces unique enrollment, and refuses exam start without an open cycle', async () => {
   const ts = `backfill_${Date.now()}`;
 
   // 1. Ensure CWTS component exists
@@ -121,7 +121,7 @@ test('real postgres: migration backfills dev data, applies unique constraint, an
       `);
     },
     (err) => {
-      assert.match(err.message, /unique constraint|violates unique/i);
+      assert.match(err.message, /unique constraint|violates unique|23505/i);
       return true;
     },
     'Duplicate enrollment for the same term must violate the unique constraint'
@@ -149,16 +149,10 @@ test('real postgres: migration backfills dev data, applies unique constraint, an
   assert.equal(resClosed.statusCode, 409, 'startMyQualifyingExam must return 409 when application is closed');
   assert.match(resClosed.body.error, /no active qualifying application cycle is currently open/i);
 
-  await assert.rejects(
-    async () => {
-      await placeStudent(prisma, { studentId: student.id, canonicalComponent: 'CWTS' });
-    },
-    (err) => {
-      assert.equal(err.statusCode, 409, 'placeStudent must throw 409 when application is closed');
-      assert.match(err.message, /no active qualifying application cycle/i);
-      return true;
-    }
-  );
+  // Admin placement is allowed after applications close, with an explicit term.
+  const placement = await placeStudent(prisma, { studentId: student.id, canonicalComponent: 'CWTS', schoolYear: devSY, semester: devSem });
+  assert.equal(placement.enrollment.schoolYear, devSY);
+  assert.equal(placement.enrollment.semester, devSem);
 
   // Case B: schoolYear is null (no open cycle configured)
   await prisma.componentApplicationState.upsert({
@@ -172,15 +166,8 @@ test('real postgres: migration backfills dev data, applies unique constraint, an
   await startMyQualifyingExam(reqNoCycle, resNoCycle);
   assert.equal(resNoCycle.statusCode, 409, 'startMyQualifyingExam must return 409 when cycle parameters are null');
 
-  await assert.rejects(
-    async () => {
-      await placeStudent(prisma, { studentId: student.id, canonicalComponent: 'CWTS' });
-    },
-    (err) => {
-      assert.equal(err.statusCode, 409, 'placeStudent must throw 409 when cycle parameters are null');
-      return true;
-    }
-  );
+  // The student-facing start must refuse a current cycle without its term.
+  assert.match(resNoCycle.body.error, /no active qualifying application cycle/i);
 
   // Clean up and restore open cycle for subsequent tests
   await prisma.componentApplicationState.upsert({

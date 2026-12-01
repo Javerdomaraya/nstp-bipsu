@@ -101,7 +101,7 @@ export default function QualifyingExam({ user, preferredComponent, onComplete, o
             assignedComponent: string | null;
             status: string;
           };
-        } | null>('/nstp/students/me/qualifying-exam/submit', payload, null);
+        } | null>('/nstp/students/me/qualifying-exam/submit', payload);
 
         if (res?.data) {
           toast.dismiss('submit-busy-retry');
@@ -167,11 +167,12 @@ export default function QualifyingExam({ user, preferredComponent, onComplete, o
             expiresAt: string;
             questions: QualifyingQuestion[];
           };
-        } | null>('/nstp/students/me/qualifying-exam/start', { preferredComponent }, null);
+        } | null>('/nstp/students/me/qualifying-exam/start', { preferredComponent });
 
         if (!mounted) return;
 
-        if (response?.data?.questions) {
+        // [] is truthy; an empty exam must surface the load error, not a blank page
+        if (response?.data?.questions?.length) {
           setQuestions(response.data.questions);
           setAttemptId(response.data.attemptId);
           if (response.data.serverNow) {

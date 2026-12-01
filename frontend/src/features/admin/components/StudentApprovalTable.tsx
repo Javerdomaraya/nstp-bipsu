@@ -15,6 +15,8 @@ export type StudentApprovalTableProps = {
   pendingRegistrations: PendingStudentRegistration[];
   facilitatorAccounts: NstpAccount[];
   isLoading?: boolean;
+  errorMessage?: string;
+  onRetry?: () => void;
   approvingRegistrationIds: string[];
   onApprove: (registration: PendingStudentRegistration) => Promise<void>;
   onReject: (registrationId: string, reason?: string) => Promise<void>;
@@ -32,6 +34,8 @@ export default function StudentApprovalTable({
   pendingRegistrations,
   facilitatorAccounts,
   isLoading = false,
+  errorMessage,
+  onRetry,
   approvingRegistrationIds,
   onApprove,
   onReject,
@@ -40,6 +44,12 @@ export default function StudentApprovalTable({
   const [rejectingRegistration, setRejectingRegistration] = useState<PendingStudentRegistration | null>(null);
   const [rejectionReason, setRejectionReason] = useState('');
 
+  if (errorMessage) return (
+    <div role="alert" className="rounded-2xl border border-slate-200 bg-white p-6 text-center text-sm dark:border-slate-800 dark:bg-slate-950">
+      <p>{errorMessage}</p>
+      {onRetry && <button type="button" onClick={onRetry} className="mt-3 rounded-xl bg-blue-700 px-4 py-2 font-semibold text-white">Retry</button>}
+    </div>
+  );
   if (isLoading) {
     return (
       <div className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-6 shadow-sm dark:border-slate-800 dark:bg-slate-950">
@@ -68,7 +78,7 @@ export default function StudentApprovalTable({
     <div className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-6 shadow-sm dark:border-slate-800 dark:bg-slate-950">
       {/* Desktop & Tablet Table */}
       <div className="hidden md:block overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800">
-        <table className="w-full min-w-[1050px] text-sm text-left">
+        <table aria-label="Pending student approvals" className="w-full min-w-[1050px] text-sm text-left">
           <thead>
             <tr className="border-b border-slate-200 bg-slate-50/90 text-xs font-semibold uppercase tracking-wider text-slate-600 dark:border-slate-800 dark:bg-slate-900/90 dark:text-slate-400">
               <th className="px-4 py-3.5">Student Name</th>

@@ -33,6 +33,10 @@ export const studentSelfSelect = {
     select: {
       id: true, studentNumber: true, yearLevel: true, course: true,
       sectionId: true, componentId: true, data: true, createdAt: true, updatedAt: true,
+      // Read for the component *label*: `componentId` is a cuid the client cannot
+      // resolve, and the session needs the name to decide whether the student has
+      // been placed at all.
+      component: { select: { name: true, type: true } },
     },
   },
   coordinatorProfile: { select: { id: true, employeeNumber: true, scope: true } },
@@ -58,7 +62,11 @@ export const adminStudentSelect = {
   updatedAt: true,
   user: { select: { id: true, name: true, email: true, data: true } },
   component: { select: { id: true, name: true, type: true } },
-  section: { select: { id: true, code: true, name: true, schoolYear: true, semester: true } },
+  // `instructor` is read for the facilitator's name: the municipality facilitator
+  // who owns a student's section is the authority. `user.data.facilitatorName` is
+  // only an optional manual override — nothing writes it automatically.
+  section: { select: { id: true, code: true, name: true, schoolYear: true, semester: true, instructor: { select: { user: { select: { name: true } } } } } },
+  _count: { select: { moduleProgress: { where: { completedAt: { not: null } } } } },
 };
 
 export const pendingRegistrationSelect = {
@@ -94,6 +102,10 @@ export function toStudentSelfProfileDto(user) {
     role: user.role,
     status: user.status,
     data: user.data || {},
+    // Same top-level key the login envelope carries, so a restored session and a
+    // fresh sign-in agree on whether the student has been placed. Omitted when
+    // unplaced, which is what keeps the "awaiting assignment" gate working.
+    ...(user.studentProfile?.component?.name ? { component: user.studentProfile.component.name } : {}),
     studentProfile: user.studentProfile || null,
     coordinatorProfile: user.coordinatorProfile || null,
     instructorProfile: user.instructorProfile || null,
@@ -102,7 +114,13 @@ export function toStudentSelfProfileDto(user) {
   };
 }
 
-export function toAdminStudentDto(student) {
+/**
+ * @param publishedModuleTarget Published modules a percentage is measured
+ *   against: the common ones plus this student's component. `0` means the target
+ *   could not be resolved for this response (e.g. a single-row read), in which
+ *   case any recorded figure stands in rather than reporting a false zero.
+ */
+export function toAdminStudentDto(student, publishedModuleTarget = 0) {
   if (!student) return student;
   const user = student.user || {};
   const userData = (user.data && typeof user.data === 'object' && !Array.isArray(user.data)) ? user.data : {};
@@ -110,6 +128,19 @@ export function toAdminStudentDto(student) {
   const mergedData = { ...userData, ...studentData };
 
   const componentName = student.component?.name || (student.component?.type ? student.component.type : null);
+
+  // The section already names the municipality facilitator, so a student placed
+  // without a `facilitatorName` key in user.data still reports who holds them.
+  // An explicit copy wins when present, keeping a manual / coordinator override.
+  const facilitatorName = mergedData.facilitatorName || student.section?.instructor?.user?.name || '';
+
+  // Derived from real records, like the coordinator roster: a student who
+  // completed all 25 common hours must not read as 0% because nobody typed a
+  // number into the admin form.
+  const completedModules = student._count?.moduleProgress || 0;
+  const progress = publishedModuleTarget > 0
+    ? Math.min(100, Math.round((completedModules / publishedModuleTarget) * 100))
+    : (typeof mergedData.progress === 'number' ? mergedData.progress : 0);
 
   return {
     id: student.id,
@@ -144,7 +175,8 @@ export function toAdminStudentDto(student) {
     status: mergedData.status || (student.sectionId || student.componentId ? 'active' : 'pending'),
     municipality: mergedData.municipality || undefined,
     assignedMunicipality: mergedData.assignedMunicipality || mergedData.municipality || undefined,
-    progress: typeof mergedData.progress === 'number' ? mergedData.progress : 0,
+    facilitatorName,
+    progress,
     assessments: typeof mergedData.assessments === 'number' ? mergedData.assessments : 0,
     user: {
       id: user.id,

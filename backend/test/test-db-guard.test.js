@@ -7,10 +7,16 @@ test('enforceTestDatabase: throws when DATABASE_URL is not set', () => {
     () => enforceTestDatabase(''),
     /Refusing to run tests: DATABASE_URL environment variable is not set/
   );
-  assert.throws(
-    () => enforceTestDatabase(undefined),
-    /Refusing to run tests: DATABASE_URL environment variable is not set/
-  );
+  const previous = process.env.DATABASE_URL;
+  delete process.env.DATABASE_URL;
+  try {
+    assert.throws(
+      () => enforceTestDatabase(),
+      /Refusing to run tests: DATABASE_URL environment variable is not set/
+    );
+  } finally {
+    if (previous !== undefined) process.env.DATABASE_URL = previous;
+  }
 });
 
 test('enforceTestDatabase: throws when database name does not end in _test', () => {

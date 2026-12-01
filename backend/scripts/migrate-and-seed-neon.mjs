@@ -14,6 +14,9 @@ if (!connectionString) {
   console.error('DATABASE_URL or DIRECT_URL environment variable is required.');
   process.exit(1);
 }
+if (!new URL(connectionString).pathname.endsWith('_test') || process.env.NODE_ENV === 'production') {
+  throw new Error('Legacy demo migration and seed requires a disposable database ending in _test.');
+}
 const pool = new Pool({ connectionString });
 
 async function run() {

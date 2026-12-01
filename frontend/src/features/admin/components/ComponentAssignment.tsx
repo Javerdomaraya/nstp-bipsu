@@ -309,8 +309,6 @@ export default function ComponentAssignment() {
       });
     }
 
-    setAssignments(newAssignments);
-
     const updatedResults = latestResults.map((result: QualifyingExamResult) => ({
       ...result,
       assignedComponent: newAssignments[result.userId]?.assignedComponent,
@@ -320,10 +318,12 @@ export default function ComponentAssignment() {
 
     try {
       await batchUpsert('qualifying-results', updatedResults);
-      refetchResults();
+      setAssignments(newAssignments);
       toast.success('Components assigned and saved successfully.');
-    } catch {
-      toast.error('Failed to save component assignments to server.');
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Failed to save component assignments to server.');
+    } finally {
+      void refetchResults();
     }
     setLastUpdated(new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }));
   };

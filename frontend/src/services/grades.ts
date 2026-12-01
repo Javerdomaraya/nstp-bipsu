@@ -55,6 +55,31 @@ export async function fetchCoordinatorGrades(filters: { schoolYear: string; seme
   return apiGet<ApiEnvelope<SemesterGrade[]>>(`/nstp/coordinators/grades?${params.toString()}`);
 }
 
+export async function fetchAllSemesterGrades(fetchPage: typeof fetchAdminGrades, schoolYear: string): Promise<SemesterGrade[]> {
+  const semesters = await Promise.all((['FIRST', 'SECOND'] as const).map(async semester => {
+    const rows: SemesterGrade[] = [];
+    let total: number | undefined;
+    let pages = 1;
+    for (let page = 1; page <= pages; page++) {
+      const response = await fetchPage({ schoolYear, semester, page, pageSize: 100 });
+      if (!response.success || !Array.isArray(response.data) || !response.meta || response.meta.page !== page) throw new Error('Grade report is incomplete.');
+      if (total === undefined) {
+        total = response.meta.total;
+        pages = response.meta.totalPages;
+        // Match the existing workbook limit; never silently truncate.
+        if (!Number.isInteger(pages) || pages < 1 || pages > 50 || total > 4999) throw new Error('Grade report exceeds the supported export size.');
+      }
+      if (response.meta.total !== total || response.meta.totalPages !== pages) throw new Error('Grade records changed while loading. Retry the report.');
+      rows.push(...response.data);
+    }
+    if (rows.length !== total || new Set(rows.map(row => row.id)).size !== rows.length) throw new Error('Grade report is incomplete or changed while loading.');
+    return rows;
+  }));
+  const rows = semesters.flat();
+  if (rows.length > 4999) throw new Error('Grade report exceeds the supported export size.');
+  return rows;
+}
+
 export async function fetchAdminGradeRoster(filters: { schoolYear: string; semester: AcademicSemester; page: number; pageSize: number; search?: string }) {  const params = new URLSearchParams({ schoolYear: filters.schoolYear, semester: filters.semester, page: String(filters.page), pageSize: String(filters.pageSize) });
   if (filters.search) params.set('search', filters.search);
   return apiGet<ApiEnvelope<GradeRosterRow[]>>(`/nstp/admin/grade-roster?${params.toString()}`);

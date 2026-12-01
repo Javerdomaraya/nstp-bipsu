@@ -4,7 +4,8 @@ import { createCorsMiddleware, validateCookieRequestOrigin } from './config/cors
 import { isPostgresReady } from './db/prisma.js';
 import { errorHandler } from './middleware/errorHandler.js';
 import { notFound } from './middleware/notFound.js';
-import { assertRateLimitConfiguration } from './middleware/rateLimit.js';
+import { assertRateLimitConfiguration, isRateLimitStoreReady } from './middleware/rateLimit.js';
+import { logger } from './utils/logger.js';
 import apiRouter from './routes/index.js';
 
 export function createApp() {
@@ -17,19 +18,34 @@ export function createApp() {
   app.use(helmet());
   app.use(createCorsMiddleware());
   app.use(express.json({ limit: '1mb' }));
+  app.use((req, res, next) => {
+    const started = Date.now();
+    res.once('finish', () => {
+      if (res.statusCode === 429 || res.statusCode >= 500) {
+        logger.warn('API request degraded', { method: req.method, status: res.statusCode, durationMs: Date.now() - started });
+      }
+    });
+    next();
+  });
   app.use('/api', validateCookieRequestOrigin);
 
   app.get('/health', async (req, res) => {
-    res.json({
-      ok: true,
+    const [databaseReady, rateLimitReady] = await Promise.all([isPostgresReady(), isRateLimitStoreReady()]);
+    const ready = databaseReady && rateLimitReady;
+    res.set('Cache-Control', 'no-store');
+    res.status(ready ? 200 : 503).json({
+      ok: ready,
       service: 'nstp-express-api',
       database: {
         provider: 'postgresql',
-        ready: await isPostgresReady(),
+        ready: databaseReady,
       },
+      rateLimit: { ready: rateLimitReady },
       timestamp: new Date().toISOString(),
     });
   });
+
+  app.get('/live', (_req, res) => res.set('Cache-Control', 'no-store').json({ ok: true }));
 
   app.use('/api', apiRouter);
 

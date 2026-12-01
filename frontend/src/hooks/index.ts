@@ -4,8 +4,8 @@ import type { NstpAccount, NstpStudent, NstpModule, NstpAssessment, NstpGradeRec
 
 const STALE_TIME = 30_000;
 
-function useGenericQuery<T>(key: string[], fetchFn: () => Promise<T>) {
-  return useQuery<T>({ queryKey: key, queryFn: fetchFn, staleTime: STALE_TIME });
+function useGenericQuery<T>(key: string[], fetchFn: () => Promise<T>, options?: { enabled?: boolean }) {
+  return useQuery<T>({ queryKey: key, queryFn: fetchFn, staleTime: STALE_TIME, enabled: options?.enabled });
 }
 
 function useGenericMutation<T, V = T>(
@@ -19,8 +19,8 @@ function useGenericMutation<T, V = T>(
   });
 }
 
-export function useAccounts() {
-  return useGenericQuery(['accounts'], api.fetchAccounts);
+export function useAccounts(options?: { enabled?: boolean }) {
+  return useGenericQuery(['accounts'], api.fetchAccounts, options);
 }
 
 export function useUpsertAccount() {
@@ -31,8 +31,8 @@ export function useDeleteAccount() {
   return useGenericMutation(['accounts'], (id: string) => api.deleteAccount(id));
 }
 
-export function useStudents() {
-  return useGenericQuery(['students'], api.fetchStudents);
+export function useStudents(options?: { enabled?: boolean }) {
+  return useGenericQuery(['students'], api.fetchStudents, options);
 }
 
 export function useUpsertStudent() {
@@ -93,8 +93,8 @@ export function useDeleteGrade() {
   return useGenericMutation(['grades'], (gradeId: string) => api.deleteGrade(gradeId));
 }
 
-export function useTrainingGroups() {
-  return useGenericQuery(['training-groups'], api.fetchTrainingGroups);
+export function useTrainingGroups(options?: { enabled?: boolean }) {
+  return useGenericQuery(['training-groups'], api.fetchTrainingGroups, options);
 }
 
 export function useUpsertTrainingGroup() {
@@ -153,8 +153,8 @@ export function useUpdateCurrentUser() {
   });
 }
 
-export function usePendingRegistrations() {
-  return useGenericQuery(['pending-registrations'], api.fetchPendingRegistrations);
+export function usePendingRegistrations(options?: { enabled?: boolean }) {
+  return useGenericQuery(['pending-registrations'], api.fetchPendingRegistrations, options);
 }
 
 export function useUpsertPendingRegistration() {
@@ -165,8 +165,8 @@ export function useDeletePendingRegistration() {
   return useGenericMutation(['pending-registrations'], (id: string) => api.deletePendingRegistration(id));
 }
 
-export function useAnnouncements() {
-  return useGenericQuery(['announcements'], api.fetchAnnouncements);
+export function useAnnouncements(options?: { enabled?: boolean }) {
+  return useGenericQuery(['announcements'], api.fetchAnnouncements, options);
 }
 
 export function useCreateAnnouncement() {

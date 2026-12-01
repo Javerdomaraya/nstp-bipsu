@@ -24,6 +24,7 @@ const originals = {
   userUpdate: prisma.user.update,
   studentFindUnique: prisma.studentProfile.findUnique,
   studentFindMany: prisma.studentProfile.findMany,
+  moduleFindMany: prisma.module.findMany,
   gradeFindMany: prisma.grade.findMany,
   gradeUpsert: prisma.grade.upsert,
   gradeDelete: prisma.grade.delete,
@@ -33,6 +34,7 @@ const originals = {
   instructorFindUnique: prisma.instructorProfile.findUnique,
   coordinatorFindUnique: prisma.coordinatorProfile.findUnique,
   sectionFindUnique: prisma.section.findUnique,
+  qualifyingAttemptFindFirst: prisma.qualifyingExamAttempt.findFirst,
 };
 
 function token(role, id = `${role.toLowerCase()}-user`) {
@@ -59,6 +61,7 @@ afterEach(() => {
   prisma.user.update = originals.userUpdate;
   prisma.studentProfile.findUnique = originals.studentFindUnique;
   prisma.studentProfile.findMany = originals.studentFindMany;
+  prisma.module.findMany = originals.moduleFindMany;
   prisma.grade.findMany = originals.gradeFindMany;
   prisma.grade.upsert = originals.gradeUpsert;
   prisma.grade.delete = originals.gradeDelete;
@@ -68,6 +71,7 @@ afterEach(() => {
   prisma.instructorProfile.findUnique = originals.instructorFindUnique;
   prisma.coordinatorProfile.findUnique = originals.coordinatorFindUnique;
   prisma.section.findUnique = originals.sectionFindUnique;
+  prisma.qualifyingExamAttempt.findFirst = originals.qualifyingAttemptFindFirst;
 });
 
 after(async () => {
@@ -283,10 +287,14 @@ test('single-account and related user responses exclude credential fields', asyn
     id: 'student-user', name: 'Student', email: 'student@example.test', role: 'STUDENT',
     passwordHash: 'must-not-leak', password: 'must-not-leak', data: { contactNumber: 'self-only' }, studentProfile: null,
   });
+  // The session also reads the qualifying attempt to fill unrecorded flags.
+  prisma.qualifyingExamAttempt.findFirst = async () => null;
   const profile = await getUserById('student-user');
   assert.equal('password' in profile, false);
   assert.equal('passwordHash' in profile, false);
 
+  // The roster resolves its progress denominator from published modules first.
+  prisma.module.findMany = async () => [];
   prisma.studentProfile.findMany = async ({ select }) => {
     assert.equal(select.user.select.passwordHash, undefined);
     assert.equal(select.user.select.password, undefined);
@@ -372,6 +380,7 @@ test('login sets an HttpOnly session cookie and /auth/me accepts that cookie', a
   };
   prisma.user.findUnique = async (args) => mockUser(args);
   prisma.user.findFirst = async (args) => mockUser(args);
+  prisma.qualifyingExamAttempt.findFirst = async () => null;
   const login = await request('/api/auth/login', {
     method: 'POST', body: { identifier: 'cookie@example.test', password: 'valid-password' },
   });

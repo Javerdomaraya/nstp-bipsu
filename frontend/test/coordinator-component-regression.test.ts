@@ -130,15 +130,15 @@ test('6. an invalid component cannot accidentally create a CWTS student', () => 
 
 test('6b. the admin screen delegates the whole batch to the validator and persists nothing on failure', async () => {
   const dashboard = await src('features/admin/pages/AdminDashboard.tsx');
-  const handler = dashboard.slice(dashboard.indexOf('const handleImportCsv'), dashboard.indexOf('const approveRegistration'));
+  const handler = await src('features/admin/services/studentCsvImport.ts');
 
   assert.match(handler, /validateStudentImportRows\(importedRows\)/);
-  // The rejection path returns before `persistStudents`, so nothing is written.
-  assert.ok(
-    handler.indexOf('if (rowErrors.length > 0)') < handler.indexOf('persistStudents(merged)'),
-    'the batch must be rejected before any persistence',
-  );
-  assert.match(handler, /Import cancelled — no records were saved/);
+  // Validation must precede the current server batch write, and return on failure.
+  const rejection = handler.indexOf('if (errors.length > 0)');
+  const write = handler.indexOf("await batchUpsert('students', importedStudents)");
+  assert.ok(rejection >= 0 && write > rejection, 'validate before server persistence');
+  assert.match(handler.slice(rejection, write), /return \{ errors, imported: 0 \}/);
+  assert.match(dashboard, /Import cancelled — no records were saved/);
   // No component may be inferred while building the records.
   assert.doesNotMatch(handler, /component:\s*['"]CWTS['"]/);
   assert.doesNotMatch(handler, /\|\|\s*['"]CWTS['"]/);
@@ -146,8 +146,7 @@ test('6b. the admin screen delegates the whole batch to the validator and persis
 });
 
 test('6d. a new coordinator requires an explicit program choice', async () => {
-  const dashboard = await src('features/admin/pages/AdminDashboard.tsx');
-  const editor = dashboard.slice(dashboard.indexOf('function CoordinatorManagementView'));
+  const editor = await src('features/admin/components/CoordinatorManagementView.tsx');
 
   assert.doesNotMatch(editor, /coordinatorScope:\s*['"]CWTS['"]/);
   assert.doesNotMatch(editor, /coordinatorScope\s*\|\|\s*['"]CWTS['"]/);
@@ -163,22 +162,14 @@ test('6d. a new coordinator requires an explicit program choice', async () => {
 test('12. (source structure) coordinator Reports does not use the admin snapshot loaders', async () => {
   const reports = await src('pages/ReportsPage.tsx');
 
-  assert.match(reports, /function loadSnapshotReportSource\(\): ReportSource \{/);
-  assert.ok(
-    reports.includes('= isCoordinator\n    ? coordinatorData\n    : loadSnapshotReportSource();'),
-    'the data source must be chosen by a single explicit fork on isCoordinator',
-  );
-
-  // Each snapshot loader appears exactly once, and every one of those single
-  // occurrences is inside loadSnapshotReportSource.
-  const helper = reports.slice(
-    reports.indexOf('function loadSnapshotReportSource'),
-    reports.indexOf('export default function ReportsCenter'),
-  );
+  // Admin query hooks must be disabled for coordinators, not merely hidden.
+  for (const hook of ['useStudents', 'useModules', 'useAssessments', 'useAccounts', 'useTrainingGroups']) {
+    assert.ok(reports.includes(hook + '({ enabled: isAdmin })'), hook + ' must require the admin role');
+  }
+  assert.match(reports, /const isAdmin = user.role === 'admin'/);
+  assert.match(reports, /isCoordinator\s*\? coordinatorData\s*:\s*adminData/);
   for (const loader of ['loadStudents()', 'loadModules()', 'loadAssessments()', 'loadAccounts()', 'loadTrainingGroups()']) {
-    const occurrences = reports.split(loader).length - 1;
-    assert.equal(occurrences, 1, `${loader} must be called in exactly one place`);
-    assert.ok(helper.includes(loader), `${loader} must live inside loadSnapshotReportSource`);
+    assert.ok(!reports.includes(loader), loader + ' must not be used');
   }
 });
 
@@ -256,25 +247,35 @@ test('13. (source structure) the coordinator dashboard neither reads nor writes 
 test('19. (source structure) account switching clears both caches, on boot and on logout', async () => {
   const app = await src('App.tsx');
 
-  const cleanup = app.slice(app.indexOf('function cleanupSensitiveStorage()'), app.indexOf('function cleanupSensitiveStorage()') + 800);
+  const cleanup = await src('services/sessionIsolation.ts');
   // The snapshots live in a module-level Map, not in localStorage, so clearing
   // only the browser keys left the previous coordinator's roster in memory.
   assert.match(cleanup, /clearSessionSnapshots\(\);/);
-  assert.match(cleanup, /localStorage\.removeItem\(key\)/);
+  assert.match(cleanup, /store\.removeItem\(key\)/);
   assert.ok(
-    cleanup.indexOf('clearSessionSnapshots();') < cleanup.indexOf('for (const key of Object.keys(localStorage))'),
+    cleanup.indexOf('clearSessionSnapshots();') < cleanup.indexOf('for (const key of Object.keys(store))'),
     'the in-memory snapshots must be cleared as part of the same routine',
   );
 
   // Called on session start and on logout: the app does not remount between two
   // sign-ins on the same tab, so one of the two alone is not enough.
-  assert.equal(app.split('cleanupSensitiveStorage();').length - 1, 2);
-  assert.ok(app.includes('await logoutCurrentUser();\n    // Also cleared here, not only on boot.'));
-
+  for (const [start, end] of [
+    ['async function init()', 'void init();'],
+    ['const handleAuthExpired', "window.addEventListener('auth:expired'"],
+    ['const handleLogin', 'const handleLogout'],
+    ['const confirmLogout', 'const cancelLogout'],
+  ]) {
+    const begin = app.indexOf(start);
+    const finish = app.indexOf(end, begin);
+    assert.ok(begin >= 0 && finish > begin);
+    const section = app.slice(start === 'async function init()' ? app.lastIndexOf('useEffect(() =>', begin) : begin, finish);
+    assert.match(section, /clearSessionData\(queryClient\)/);
+  }
+  assert.match(cleanup, /queryClient\.clear\(\)/);
   // Defence in depth only: the security boundary is the server, which re-derives
   // scope per request. Nothing in the cache grants access.
   const data = await src('data/nstpData.ts');
-  assert.match(data, /export function clearSessionSnapshots\(\) \{\n  runtimeStore\.clear\(\);\n\}/);
+  assert.match(data, /export function clearSessionSnapshots\(\) \{\s*runtimeStore\.clear\(\);\s*\}/);
 });
 
 // ---------------------------------------------------------------------------
@@ -288,16 +289,10 @@ test('19. (source structure) account switching clears both caches, on boot and o
 
 test('13b. (source structure) a coordinator session does not seed the shared snapshot keys', async () => {
   const data = await src('data/nstpData.ts');
-  const seed = data.slice(data.indexOf('export function ensureNstpSeedData()'), data.indexOf('export async function initializeFromApi'));
-
-  assert.match(seed, /if \(sessionRole\(\) === 'coordinator'\) return;/);
-  assert.ok(
-    seed.indexOf("if (sessionRole() === 'coordinator') return;") < seed.indexOf('writeSensitive('),
-    'the coordinator check must precede every write',
-  );
-  // The role is read from the session record the app already stores, not from a
-  // parameter a caller could get wrong.
-  assert.match(data, /function sessionRole\(\): string \| null \{/);
+  const seed = data.slice(data.indexOf('export function ensureNstpSeedData('), data.indexOf('export function resetDemoSeedData'));
+  assert.ok(seed.startsWith('export function ensureNstpSeedData('));
+  // All roles now initialize empty; no seed writes or network requests.
+  assert.doesNotMatch(seed, /writeSensitive\(|apiPost\(|localStorage|runtimeStore\.set/);
 });
 
 test('18b. (source structure) a coordinator export includes the scoped training groups it is allowed to see', async () => {
@@ -333,7 +328,8 @@ test('7f. (source structure) the coordinator module editor offers only in-scope 
   assert.match(modules, /allowedComponents\.map\(\(component\) => \(/);
   // A coordinator cannot pick 'Common' — the value is not offered, and saving
   // without a component is refused with an instruction rather than a 403.
-  assert.match(modules, /Coordinators cannot create shared "Common" modules\./);
+  // The editor is shared with facilitators, so the instruction names no single role.
+  assert.match(modules, /Component-scoped accounts cannot create shared "Common" modules\./);
   assert.match(modules, /isComponentScoped && \(!editorDraft\.component \|\| editorDraft\.component === 'Common'\)/);
 
   // Scope metadata must not become a row filter: the API decides which modules

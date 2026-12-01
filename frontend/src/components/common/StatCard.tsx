@@ -53,14 +53,13 @@ export default function StatCard({
 }: StatCardProps) {
   const styles = toneStyles[tone] || toneStyles.primary;
   const isClickable = Boolean(onClick);
+  const Container = isClickable ? 'button' : 'div';
 
   return (
-    <div
+    <Container
+      type={isClickable ? 'button' : undefined}
       onClick={onClick}
-      role={isClickable ? 'button' : undefined}
-      tabIndex={isClickable ? 0 : undefined}
-      onKeyDown={isClickable ? (e) => e.key === 'Enter' && onClick?.() : undefined}
-      className={`group flex min-h-[6.75rem] w-full flex-col justify-between rounded-2xl border bg-white p-3.5 sm:p-4 shadow-sm transition-all duration-200 ${
+      className={`group flex min-h-[6.75rem] w-full flex-col justify-between rounded-2xl border bg-white p-3.5 text-left sm:p-4 shadow-sm transition-all duration-200 ${
         isClickable
           ? 'cursor-pointer hover:-translate-y-0.5 hover:border-blue-300 hover:shadow-md dark:hover:border-blue-700'
           : ''
@@ -90,7 +89,7 @@ export default function StatCard({
           </span>
         </div>
         {progress !== undefined && (
-          <div className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
+          <div role="progressbar" aria-label={title} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.min(100, Math.max(0, progress))} className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
             <div
               className={`h-full rounded-full transition-all duration-300 ${
                 tone === 'success'
@@ -111,6 +110,6 @@ export default function StatCard({
           {detail}
         </p>
       )}
-    </div>
+    </Container>
   );
 }

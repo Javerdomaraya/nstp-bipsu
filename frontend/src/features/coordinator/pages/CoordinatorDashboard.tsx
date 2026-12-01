@@ -1060,7 +1060,7 @@ export default function CoordinatorDashboard({
               <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between">
                 <div className="flex items-center justify-between gap-3">
                   <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
-                    <button type="button" onClick={() => setMobileSidebarOpen(true)} aria-label="Open coordinator navigation" className="inline-flex h-9 w-9 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-700 shadow-sm lg:hidden dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200">
+                    <button type="button" onClick={() => setMobileSidebarOpen(true)} aria-label="Open coordinator navigation" aria-controls="portal-navigation" aria-expanded={mobileSidebarOpen} className="inline-flex h-9 w-9 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-700 shadow-sm lg:hidden dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200">
                       <Menu className="h-5 w-5" />
                     </button>
                     <div className="min-w-0">

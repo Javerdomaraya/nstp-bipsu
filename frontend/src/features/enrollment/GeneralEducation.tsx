@@ -57,8 +57,8 @@ export default function GeneralEducation({ user, onComplete, onLogout }: { user:
     async function loadData() {
       try {
         const [modRes, assRes, progRes] = await Promise.allSettled([
-          apiGet<NstpModule[]>('/nstp/students/me/modules').catch(() => apiGet<NstpModule[]>('/nstp/modules', [])),
-          apiGet<NstpAssessment[]>('/nstp/students/me/assessments').catch(() => apiGet<NstpAssessment[]>('/nstp/assessments', [])),
+          apiGet<NstpModule[]>('/nstp/students/me/modules').catch(() => apiGet<NstpModule[]>('/nstp/modules')),
+          apiGet<NstpAssessment[]>('/nstp/students/me/assessments').catch(() => apiGet<NstpAssessment[]>('/nstp/assessments')),
           apiGet<{ success?: boolean; data?: { progress?: Array<{ moduleId: string; completedAt?: string }>; attempts?: Array<{ quizId: string; score: number }> } }>('/nstp/students/me/progress').catch(() => null),
         ]);
 

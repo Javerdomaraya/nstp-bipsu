@@ -26,6 +26,8 @@ export type DataTableProps<T> = {
   emptySubtext?: string;
   emptyIcon?: LucideIcon;
   isLoading?: boolean;
+  errorMessage?: string;
+  onRetry?: () => void;
   title?: string;
   subtitle?: string;
   actionSlot?: ReactNode;
@@ -47,6 +49,8 @@ export default function DataTable<T>({
   emptySubtext = 'There are no entries available to display right now.',
   emptyIcon: EmptyIcon = Inbox,
   isLoading = false,
+  errorMessage,
+  onRetry,
   title,
   subtitle,
   actionSlot,
@@ -85,7 +89,12 @@ export default function DataTable<T>({
         </div>
       )}
 
-      {isLoading ? (
+      {errorMessage ? (
+        <div role="alert" className="flex min-h-40 flex-col items-center justify-center gap-3 p-6 text-center text-sm text-slate-700 dark:text-slate-200">
+          <p>{errorMessage}</p>
+          {onRetry && <button type="button" onClick={onRetry} className="rounded-xl bg-blue-700 px-4 py-2 font-semibold text-white">Retry</button>}
+        </div>
+      ) : isLoading ? (
         <>
           {/* Desktop Skeleton Rows */}
           <div className="hidden md:block overflow-x-auto" role="status" aria-label="Loading data">
@@ -153,6 +162,7 @@ export default function DataTable<T>({
                   onClick={isClickable ? () => onRowClick?.(row) : undefined}
                   role={isClickable ? 'button' : undefined}
                   tabIndex={isClickable ? 0 : undefined}
+                  onKeyDown={isClickable ? event => { if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); onRowClick?.(row); } } : undefined}
                   className={`rounded-xl border border-slate-200/80 bg-slate-50/50 p-3.5 transition-all dark:border-slate-800 dark:bg-slate-900/60 ${
                     isClickable
                       ? 'cursor-pointer hover:bg-slate-100 dark:hover:bg-slate-800/80 active:scale-[0.99]'
@@ -189,7 +199,7 @@ export default function DataTable<T>({
 
           {/* Desktop Semantic Table (>= 768px / md) */}
           <div className="hidden overflow-x-auto md:block">
-            <table className="w-full border-collapse text-left text-sm">
+            <table aria-label={title || 'Data records'} className="w-full border-collapse text-left text-sm">
               <thead className="border-b border-slate-100 bg-slate-50/75 text-xs font-semibold uppercase tracking-wider text-slate-500 dark:border-slate-800 dark:bg-slate-800/50 dark:text-slate-400">
                 <tr>
                   {columns.map((col) => {
@@ -215,6 +225,8 @@ export default function DataTable<T>({
                     <tr
                       key={rowKey}
                       onClick={isClickable ? () => onRowClick?.(row) : undefined}
+                      tabIndex={isClickable ? 0 : undefined}
+                      onKeyDown={isClickable ? event => { if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); onRowClick?.(row); } } : undefined}
                       className={`transition-colors ${
                         isClickable
                           ? 'cursor-pointer hover:bg-blue-50/40 dark:hover:bg-blue-900/10'

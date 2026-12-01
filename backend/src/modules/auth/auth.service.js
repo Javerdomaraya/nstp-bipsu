@@ -9,7 +9,7 @@ import { getAutomaticTrackRouting } from '../../constants/bipsuPrograms.js';
 
 const loginUserSelect = {
   id: true, name: true, email: true, role: true, status: true, passwordHash: true, data: true,
-  studentProfile: { select: { studentNumber: true } },
+  studentProfile: { select: { studentNumber: true, component: { select: { name: true } } } },
   coordinatorProfile: { select: { scope: true } },
   instructorProfile: { select: { component: { select: { type: true, name: true } }, municipalities: true } },
 };
@@ -178,6 +178,10 @@ export async function approvePendingRegistration(id, adminId) {
         birthdate: registration.birthdate, houseStreetPurok: registration.houseStreetPurok,
         barangay: registration.barangay, municipality: registration.municipality, province: registration.province,
         currentAddress: registration.currentAddress, provincialAddress: registration.provincialAddress, contactNumber: registration.contactNumber,
+        // The routing key for the placement step: `assignedMunicipality` decides
+        // which municipality facilitator receives the student. Omitted when
+        // absent so placeStudent keeps its `municipality` fallback.
+        ...(registration.assignedMunicipality ? { assignedMunicipality: registration.assignedMunicipality } : {}),
       }, studentProfile: { create: { studentNumber: registration.studentId || `PENDING-${registration.id}`, yearLevel: registration.yearLevel, course: registration.degreeProgram } },
     }, select: { id: true, email: true } });
     await tx.pendingRegistration.update({ where: { id }, data: { status: 'APPROVED', approvedById: adminId, approvedAt: new Date() } });
@@ -192,6 +196,36 @@ export async function rejectPendingRegistration(id, adminId, reason) {
   await prisma.auditLogEntry.create({ data: { id: crypto.randomUUID(), actor: adminId, action: 'REGISTRATION_REJECTED', detail: id } });
 }
 
+/**
+ * Fills in the qualifying flags the account never recorded, from the attempt
+ * itself.
+ *
+ * `examTaken`/`examScore` in `user.data` are a cache of the qualifying outcome.
+ * A submission that pre-dates the write (or any account placed by another path)
+ * has no flag at all, and the session then rebuilds as "not taken": the student
+ * is dropped back onto the exam screen, where the retake guard refuses them.
+ * The attempt row is the record, so a submitted, non-voided attempt also counts.
+ *
+ * A flag that is *present* stays authoritative. That is what keeps a voided
+ * attempt reading as "not taken" — `adminVoidQualifyingExamAttempt` clears the
+ * flag and marks the attempt VOIDED, so both sources agree.
+ */
+async function fillMissingExamFlags(user, data) {
+  if (user.role !== 'STUDENT' || data.examTaken) return data;
+  const attempt = await prisma.qualifyingExamAttempt.findFirst({
+    where: { userId: user.id, submittedAt: { not: null }, status: { not: 'VOIDED' } },
+    orderBy: { submittedAt: 'desc' },
+    select: { score: true, status: true },
+  });
+  if (!attempt) return data;
+  return {
+    ...data,
+    examTaken: true,
+    ...(attempt.score != null ? { examScore: attempt.score } : {}),
+    ...(data.componentAccessStatus ? {} : { componentAccessStatus: attempt.status }),
+  };
+}
+
 export async function getUserById(id) {
   const user = await prisma.user.findUnique({ where: { id }, select: studentSelfSelect });
   if (!user) {
@@ -199,7 +233,8 @@ export async function getUserById(id) {
     err.statusCode = 404;
     throw err;
   }
-  return toStudentSelfProfileDto(user);
+  const profile = toStudentSelfProfileDto(user);
+  return { ...profile, data: await fillMissingExamFlags(user, profile.data) };
 }
 
 export async function updateUserProfile(id, payload) {
@@ -297,7 +332,7 @@ export async function loginUser(identifier, password) {
   }
 
   const token = generateToken(user);
-  const data = (user.data || {});
+  const data = await fillMissingExamFlags(user, user.data || {});
 
   return {
     token,
@@ -309,7 +344,11 @@ export async function loginUser(identifier, password) {
       ...data,
       studentId: user.studentProfile?.studentNumber,
       coordinatorScope: user.coordinatorProfile?.scope,
-      component: user.instructorProfile?.component?.name,
+      // A student's assigned programme is the placement on their own profile; a
+      // facilitator's is the one they teach. Without the student half, the client
+      // cannot tell a placed student from an unplaced one and parks every student
+      // on the "awaiting assignment" screen.
+      component: user.studentProfile?.component?.name ?? user.instructorProfile?.component?.name,
       municipalities: user.instructorProfile?.municipalities,
     },
   };
